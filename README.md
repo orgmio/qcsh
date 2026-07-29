@@ -1,12 +1,5 @@
 # QCSH (QUICShell)
-## 🖊 Intro
-SSH is the most widely used remote connection protocol today.
-
-But he was founded 30 years ago.
-
-From today's perspective, he should have been eliminated long ago.
-
-So QCSH is a protocol that can eliminate SSH and is based on [Hysteria2](https://github.com/apernet/hysteria).
+A flexible remote connection tool that is easy to install and resilient against harsh network environments.
 ## 🚀 Features
 - **So Fast**: No three-way handshake, no four-way wave.
 - **Easy to use**: You only need to download its binary file and supplement it with a configuration file to start.
