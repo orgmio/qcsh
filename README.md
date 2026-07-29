@@ -33,4 +33,4 @@ Options
 qcsh username@IP "password" -k "/path/to/private.key" -c "/path/to/configfile.toml" 
 ```
 ## ⚖️ LICENSE
-QCSH under the [MoPL](https://867678.xyz/doc/MoPL)
+QCSH licensed under the [MoPL](https://867678.xyz/doc/MoPL)
