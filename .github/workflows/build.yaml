@@ -28,10 +28,10 @@ jobs:
           - tag: "CGO_ENABLED=1"
             dickname: "linux-amd64"
           - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v9.2 CC=gcc"
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-latest-arm
             dickname: "linux-arm64v9.2-glibc"
           - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v8.0 CC=gcc"
-            runner: ubuntu-24.04-arm
+            runner: ubuntu-latest-arm
             dickname: "linux-arm64-glibc"
           - tag: "CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1"
             dickname: "windows-amd64v1.exe"
@@ -72,7 +72,7 @@ jobs:
             apk add --no-cache build-base linux-pam-dev
             ${{ matrix.tag }} go build -o ./qcsh-${{ matrix.dickname }} .
           '
-
+          
       - name: Build
         if: matrix.dickname != 'linux-amd64-musl'
         shell: bash
