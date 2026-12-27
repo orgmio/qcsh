@@ -69,7 +69,9 @@ jobs:
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src golang:trixie sh -ec '
             dpkg --add-architecture arm64
             apt-get update
-            apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross libpam0g-dev:arm64
+            apt-get install -y --no-install-recommends git gcc-aarch64-linux-gnu libc6-dev-arm64-cross libpam0g-dev:arm64
+            git config --global --add safe.directory /src
+            git rev-parse HEAD
             ${{ matrix.tag }} go build -o ./qcsh-${{ matrix.dickname }} .
             aarch64-linux-gnu-readelf -h ./qcsh-${{ matrix.dickname }} | grep -E "Machine: +AArch64"
             aarch64-linux-gnu-readelf -d ./qcsh-${{ matrix.dickname }} | grep -F "libpam.so"
@@ -79,7 +81,9 @@ jobs:
         if: matrix.dickname == 'linux-amd64-musl'
         run: |
           docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src golang:alpine sh -ec '
-            apk add --no-cache build-base linux-pam-dev
+            apk add --no-cache git build-base linux-pam-dev
+            git config --global --add safe.directory /src
+            git rev-parse HEAD
             ${{ matrix.tag }} go build -o ./qcsh-${{ matrix.dickname }} .
           '
           
