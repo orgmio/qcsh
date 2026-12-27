@@ -34,3 +34,11 @@ go.work.sum
 
 # Fuck macOS
 .DS_Store
+
+# keys (for local test)
+config/
+*.crt
+*.key
+
+# Config files
+*.toml

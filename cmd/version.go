@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "0.0.1"
+const version = "1.0.0"
 
 var PrintVersion = &cobra.Command{
 	Use:   "version",
@@ -16,7 +16,8 @@ var PrintVersion = &cobra.Command{
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		revision, cgo := buildSettings()
-		fmt.Println("QUICShell v" + version + "\n")
+		fmt.Println("QUICShell v" + version)
+		fmt.Println()
 		fmt.Println("Environment:", runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		fmt.Println("Revision:", revision)
 		fmt.Println("CGO:", cgo)

@@ -1,0 +1,57 @@
+package auth
+
+import (
+	"bufio"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// 每行保存一个地址和对应的公钥指纹。
+func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
+	if strings.ContainsAny(address, " \r\n\t") {
+		return fmt.Errorf("invalid address %q", address)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		if len(fields) != 2 {
+			return fmt.Errorf("invalid entry in %s", path)
+		}
+		if fields[0] == address {
+			if fields[1] != fingerprint {
+				return fmt.Errorf("server key changed for %s, refusing connection", address)
+			}
+			return nil
+		}
+	}
+
+	if input == nil {
+		return fmt.Errorf("verify new host %s from a terminal first", address)
+	}
+	fmt.Fprintf(os.Stderr, "Unknown host %q\nVerify server key: %s\nTrust this key (yes/no)? ", address, fingerprint)
+	answer, err := input.ReadString('\n')
+	if err != nil || strings.TrimSpace(answer) != "yes" {
+		return fmt.Errorf("server key not accepted")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		address = "\n" + address
+	}
+	_, err = fmt.Fprintln(file, address, fingerprint)
+	return err
+}

@@ -1,17 +1,27 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
+	"github.com/orgmio/qcsh/cmd/session"
 	"github.com/spf13/cobra"
 )
 
+var identityPath string
+var passwordOnly, compress bool
+var clientPort uint16
+var serverConfigPath string
+
 var rootCmd = &cobra.Command{
-	Use:   "qcsh [username@host]",
-	Short: "Connect to a remote shell over QUIC",
-	Args:  cobra.MaximumNArgs(1),
+	Use:           "qcsh [username@host] [command ...]",
+	Short:         "Connect to a remote shell over QUIC",
+	Args:          cobra.ArbitraryArgs,
+	SilenceUsage:  true,
+	SilenceErrors: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if len(args) == 0 {
 			return cmd.Help()
@@ -22,23 +32,42 @@ var rootCmd = &cobra.Command{
 			return fmt.Errorf("expected a target in the form username@host")
 		}
 
-		cmd.Println("Client mode, target:", args[0])
-		return nil
+		return runClient(cmd.Context(), user, serverAddress(host), clientPort, args[1:])
 	},
 }
 
 var serverCmd = &cobra.Command{
 	Use:   "server",
-	Short: "Run qcsh in server mode",
+	Short: "Run QUICShell in server mode",
 	Args:  cobra.NoArgs,
-	Run: func(cmd *cobra.Command, args []string) {
-		cmd.Println("Running as server mode...")
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if runtime.GOOS == "windows" {
+			return errors.New("Server is unavaliable on your paltform")
+		}
+		cfg, err := loadServerConfig(serverConfigPath, !cmd.Flags().Changed("config"))
+		if err != nil {
+			return err
+		}
+		return runServer(cmd.Context(), cfg)
 	},
 }
 
 func Execute() {
-	rootCmd.AddCommand(serverCmd, PrintVersion)
+	rootCmd.Flags().StringVarP(&identityPath, "identity", "i", "", "QCSH private key path (default ~/.qcsh/id_ed25519.key)")
+
+	rootCmd.Flags().BoolVarP(&compress, "compress", "C", false, "enable Brotli compression when supported")
+	rootCmd.Flags().BoolVar(&passwordOnly, "password", false, "use system password instead of a key")
+	rootCmd.MarkFlagsMutuallyExclusive("identity", "password")
+	rootCmd.Flags().SetInterspersed(false)
+	rootCmd.Flags().Uint16VarP(&clientPort, "port", "p", 2159, "server UDP port")
+	serverCmd.Flags().StringVarP(&serverConfigPath, "config", "c", configPath, "server configuration file")
+	rootCmd.AddCommand(serverCmd, PrintVersion, keygenCmd)
 	if err := rootCmd.Execute(); err != nil {
+		var exit session.ExitStatus
+		if errors.As(err, &exit) && int(exit) > 0 {
+			os.Exit(int(exit))
+		}
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
