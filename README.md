@@ -1,28 +1,29 @@
 # QCSH (QUICShell)
-An fast, anti-package-loss, open source, general remote shell protocol+client+server.
-## 🚀 Features
-- **Every Free**: No any charge, always free!
-- **So Fast**: Based on **quic-go**, give you unparalleled speed!
-- **Easy to use**: You only need to download its binary and write a few lines of configuration.
-- **Support Most platforms**: Linux, macOS, Windows, Plan9, ... Every Golang supports platforms theoretically all support QCSH.
-## 🔧 How to use
-Just need some `toml` config file
 
-Default port `59`
+一个抗丢包且开源的服务器远程连接工具。
+
+## 🚀 快速开始
+
+### ⚙️ 对于服务端
+
+只需要简单起个配置文件`/etc/qcsh/config.toml`。
+
+它的内容像这样:
 ```toml
-[qcsh]
+[server]
 listen="0.0.0.0"
 port=59
 ```
-Yes, it is. Very simple!
 
-And if you need connect server?
+> quickshell默认工作在UDP 59端口。
+
+然后作为服务或者直接运行二进制
+
 ```bash
 qcsh username@IP "password"
 ```
-Options
-```bash
-qcsh username@IP "password" -k "/path/to/private.key" -c "/path/to/configfile.toml" 
-```
+
+
 ## ⚖️ LICENSE
-This project licensed under the [MoPL](https://867678.xyz/docs/mopl)
+
+这个项目基于[GNU AGPL-v3-or-later](LICENSE)授权。
