@@ -6,7 +6,10 @@
 
 ## 开始编译
 
-需准备`go`最新稳定版语言环境。
+需准备最新稳定版 Go。Linux 服务端通过 CGO 调用 PAM，请先安装与目标架构和 libc 匹配的开发包。
+
+- Debian / Ubuntu 运行 `sudo apt-get install build-essential libpam0g-dev`。
+- Alpine（musl）运行 `apk add build-base linux-pam-dev`。
 
 ```bash
 git clone https://github.com/orgmio/qcsh.git

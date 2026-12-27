@@ -10,7 +10,7 @@ permissions:
 jobs:
   build:
     name: Build for ${{ matrix.dickname }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -23,13 +23,15 @@ jobs:
             dickname: "linux-amd64v2-glibc"
           - tag: "CC=gcc"
             dickname: "linux-amd64-glibc"
-          - tag: "CC=musl-gcc"
+          - tag: "CGO_ENABLED=1"
             dickname: "linux-amd64-musl"
           - tag: "CGO_ENABLED=1"
             dickname: "linux-amd64"
-          - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v9.2 CC=aarch64-linux-gnu-gcc"
+          - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v9.2 CC=gcc"
+            runner: ubuntu-24.04-arm
             dickname: "linux-arm64v9.2-glibc"
-          - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v8.0 CC=aarch64-linux-gnu-gcc"
+          - tag: "CGO_ENABLED=1 GOARCH=arm64 GOARM64=v8.0 CC=gcc"
+            runner: ubuntu-24.04-arm
             dickname: "linux-arm64-glibc"
           - tag: "CGO_ENABLED=0 GOOS=windows GOARCH=amd64 GOAMD64=v1"
             dickname: "windows-amd64v1.exe"
@@ -51,24 +53,28 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
+        if: matrix.dickname != 'linux-amd64-musl'
         uses: actions/setup-go@main
         with:
           go-version: "stable"
           cache: false
 
-      - name: Set up musl
+      - name: Install PAM development files
+        if: startsWith(matrix.dickname, 'linux-') && matrix.dickname != 'linux-amd64-musl'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc libc6-dev libpam0g-dev
+
+      - name: Build with musl and PAM
         if: matrix.dickname == 'linux-amd64-musl'
         run: |
-          sudo apt-get update
-          sudo apt-get install musl musl-dev musl-tools
+          docker run --rm -v "$GITHUB_WORKSPACE:/src" -w /src golang:alpine sh -ec '
+            apk add --no-cache build-base linux-pam-dev
+            ${{ matrix.tag }} go build -o ./qcsh-${{ matrix.dickname }} .
+          '
 
-      - name: Set up aarch64-glibc
-        if: matrix.dickname == 'linux-arm64v9.2-glibc'
-        run: |
-          sudo apt-get update
-          sudo apt-get install gcc-aarch64-linux-gnu libc6-dev-arm64-cross
-
-      - name: Build!
+      - name: Build
+        if: matrix.dickname != 'linux-amd64-musl'
         shell: bash
         run: |
           ${{ matrix.tag }} go build -o ./qcsh-${{ matrix.dickname }} .
