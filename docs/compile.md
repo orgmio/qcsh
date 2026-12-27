@@ -10,6 +10,7 @@
 
 - Debian / Ubuntu 运行 `sudo apt-get install build-essential libpam0g-dev`。
 - Alpine（musl）运行 `apk add build-base linux-pam-dev`。
+- macOS运行 `xcode-select --install`。
 
 ```bash
 git clone https://github.com/orgmio/qcsh.git
@@ -20,7 +21,10 @@ CGO_ENABLED=1 go build
 最终会产生`qcsh`或`qcsh.exe`为可执行文件。
 
 你可能会问下文哪去了，这就已经写完了，go的编译十分的简单。
-## Chromium 握手依赖
+
+## 对于开发者
+
+### Chromium 握手依赖
 
 `go.mod` 通过 `replace` 使用仓库内的 `third_party/quic-go`。该目录取自 `github.com/apernet/quic-go` 的 `v0.67.1-0.20261224231705-6f76cf5b5d74`，仅保留构建相关源码、模块文件和许可证。编译时请保留此目录。
 
