@@ -18,7 +18,10 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64, st
 	var lastError string
 	delay := 250 * time.Millisecond
 	for {
-		conn, err := c.Reconnect(ctx)
+		// 换网期间旧路径可能一直丢包，限制单次拨号耗时以便重新选路。
+		attempt, stop := context.WithTimeout(ctx, 3*time.Second)
+		conn, err := c.Reconnect(attempt)
+		stop()
 		if err == nil {
 			stream, start, e := requestResume(ctx, conn, payload, offset)
 			if e == nil {
@@ -41,7 +44,7 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64, st
 		case <-ctx.Done():
 			return nil, nil, 0, fmt.Errorf("cannot resume session: %w", err)
 		case <-time.After(delay):
-			delay = min(3*time.Second, delay*2)
+			delay = min(time.Second, delay*2)
 		}
 	}
 }

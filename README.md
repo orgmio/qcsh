@@ -2,11 +2,15 @@
 
 一个抗丢包且开源的服务器远程连接工具。
 
+一个人，一个AI，一个晚上，一个奇迹。
+
 ## 🚀 快速开始
 
 通常，QUICShell默认既可以作为客户端也可以作为服务端，取决于你的命令。
 
-下面是简短的配置文件示例，如希望获得更全面的文档，请转到[docs](https://github.com/orgmio/qcsh/tree/main/docs。
+![qcsh重连](https://cdn.jsdelivr.net/gh/orgmio/qcsh@main/docs/reconnect.png)
+
+下面是简短的配置文件示例，如希望获得更全面的文档，请转到[docs](https://github.com/orgmio/qcsh/tree/main/docs)。
 
 ### ⚙️ 对于服务端
 

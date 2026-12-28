@@ -59,6 +59,7 @@ func testReconnect(t *testing.T, changeNetwork bool) {
 	stream.SetDeadline(time.Now().Add(17 * time.Second))
 	testCtx := ctx
 	var out strings.Builder
+	var disconnected time.Time
 	started, dropped, reused := false, false, false
 	c := session.Client{Stdin: slave, Reconnect: func(ctx context.Context) (*quic.Conn, error) {
 		next, e := dial(ctx)
@@ -77,6 +78,7 @@ func testReconnect(t *testing.T, changeNetwork bool) {
 		if !dropped && strings.Contains(out.String(), "before-/") {
 			dropped = true
 			if changeNetwork {
+				disconnected = time.Now()
 				offline.Store(true)
 			} else {
 				conn.CloseWithError(1, "test disconnect")
@@ -85,6 +87,13 @@ func testReconnect(t *testing.T, changeNetwork bool) {
 	})
 	c.Stderr = testWriter(func(b []byte) {
 		if strings.Contains(string(b), "Reconnected.") {
+			if changeNetwork {
+				elapsed := time.Since(disconnected)
+				t.Logf("network change recovery: %v", elapsed)
+				if elapsed > 7*time.Second {
+					t.Errorf("slow recovery: %v", elapsed)
+				}
+			}
 			io.WriteString(master, "echo after-$PWD; exit 17\r")
 		}
 	})

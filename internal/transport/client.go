@@ -32,7 +32,7 @@ func DialIdentity(ctx context.Context, address string, trust func(string) error,
 
 // 交互终端可以恢复，缩短双方协商的空闲超时，让失效路径尽快释放。
 func DialInteractive(ctx context.Context, address string, trust func(string) error, identity *tls.Certificate) (*quic.Conn, error) {
-	return dial(ctx, address, trust, identity, 10*time.Second)
+	return dial(ctx, address, trust, identity, 3*time.Second)
 }
 
 func dial(ctx context.Context, address string, trust func(string) error, identity *tls.Certificate, idle time.Duration) (*quic.Conn, error) {
