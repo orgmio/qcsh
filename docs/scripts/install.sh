@@ -79,8 +79,12 @@ case "$arch-$libc" in
 esac
 asset=$(asset_name "$arch" "$libc" "$caps")
 echo "$asset"
-if [ "${1:-}" = --detect ]; then exit 0; fi
-[ "$#" -eq 0 ] || fail "Usage: install.sh [--detect]"
+case "$#:${1:-}" in
+    0:) ;;
+    1:--detect) exit 0 ;;
+    1:-u) [ -f /usr/bin/qcsh ] || fail "qcsh is not installed. Run sh install.sh first." ;;
+    *) fail "Usage: install.sh [-u | --detect]" ;;
+esac
 [ "$(id -u)" = 0 ] || fail "Run the installer as root."
 
 # 在同一文件系统中验证新版本，下载或启动失败时保留旧版本。
@@ -90,8 +94,15 @@ trap 'exit 1' HUP INT TERM
 download "https://github.com/orgmio/qcsh/releases/latest/download/$asset" "$tmp"
 chmod 755 "$tmp"
 "$tmp" version || fail "Cannot run $asset. Check libc and PAM dependencies."
-mkdir -p /etc/qcsh
+if [ "${1:-}" != -u ]; then
+    mkdir -p /etc/qcsh
+fi
 mv -f "$tmp" /usr/bin/qcsh
+if [ "${1:-}" = -u ]; then
+    echo "Updated /usr/bin/qcsh."
+    echo "Restart any running qcsh server to apply the update. This will disconnect active sessions."
+    exit 0
+fi
 echo "Installed /usr/bin/qcsh."
 
 if command -v systemctl >/dev/null 2>&1; then
@@ -111,4 +122,3 @@ if command -v systemctl >/dev/null 2>&1; then
 else
     echo "Run qcsh server to start."
 fi
-rm ./install.sh

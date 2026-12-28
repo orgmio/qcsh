@@ -35,7 +35,7 @@ func runServer(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	addr := net.JoinHostPort(cfg.Server.Listen, strconv.Itoa(cfg.Server.Port))
-	listener, err := transport.Listen(addr, cert)
+	listener, err := transport.Listen(addr, auth.ServerCertificateGetter(cfg.Server.WorkDir, cert))
 	if err != nil {
 		return err
 	}

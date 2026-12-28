@@ -98,7 +98,7 @@ func configuredServer(t *testing.T, configure func(*config.Config)) (string, aut
 	if err != nil {
 		t.Fatal(err)
 	}
-	listener, err := transport.Listen("127.0.0.1:0", cert)
+	listener, err := transport.Listen("127.0.0.1:0", auth.ServerCertificateGetter(dir, cert))
 	if err != nil {
 		t.Fatal(err)
 	}

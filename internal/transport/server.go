@@ -13,12 +13,12 @@ import (
 	"github.com/orgmio/qcsh/internal/bbr"
 )
 
-func Listen(address string, cert tls.Certificate) (*quic.Listener, error) {
+func Listen(address string, getCertificate func(*tls.ClientHelloInfo) (*tls.Certificate, error)) (*quic.Listener, error) {
 	config := &tls.Config{
 		ClientAuth: tls.RequestClientCert,
 
-		Certificates: []tls.Certificate{cert},
-		NextProtos:   []string{alpn},
+		GetCertificate: getCertificate,
+		NextProtos:     []string{alpn},
 	}
 	var ticketKey [32]byte
 	rand.Read(ticketKey[:])
