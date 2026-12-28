@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/orgmio/qcsh/cmd/auth"
+	"github.com/orgmio/qcsh/internal/auth"
 	"github.com/spf13/cobra"
 )
 

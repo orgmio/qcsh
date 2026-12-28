@@ -20,6 +20,8 @@ func Fingerprint(cert *x509.Certificate) string {
 	return "SHA256:" + base64.RawStdEncoding.EncodeToString(sum[:])
 }
 
+const alpn = "h3"
+
 func Dial(ctx context.Context, address string, trust func(string) error) (*quic.Conn, error) {
 	return DialIdentity(ctx, address, trust, nil)
 }
@@ -30,7 +32,7 @@ func DialIdentity(ctx context.Context, address string, trust func(string) error,
 		return nil, err
 	}
 	config := &tls.Config{ServerName: host,
-		NextProtos: []string{protocol},
+		NextProtos: []string{alpn},
 		// 自签证书用下方的有效期检查和公钥指纹核对代替系统 CA 验证。
 		InsecureSkipVerify: true,
 	}
@@ -49,7 +51,6 @@ func DialIdentity(ctx context.Context, address string, trust func(string) error,
 		config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return identity, nil }
 	}
 	conn, err := quic.DialAddr(ctx, address, config, &quic.Config{
-		ChromeParrot:    true,
 		KeepAlivePeriod: 5 * time.Second,
 		MaxIdleTimeout:  30 * time.Second,
 	})

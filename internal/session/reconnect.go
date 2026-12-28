@@ -1,0 +1,72 @@
+package session
+
+import (
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/apernet/quic-go"
+)
+
+func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*quic.Conn, *quic.Stream, uint64, error) {
+	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
+	defer cancel()
+	payload := binary.BigEndian.AppendUint64(secret, offset)
+	defer clear(payload[len(secret):])
+	delay := 250 * time.Millisecond
+	for {
+		conn, err := c.Reconnect(ctx)
+		if err == nil {
+			stream, start, e := requestResume(ctx, conn, payload, offset)
+			if e == nil {
+				if start > offset {
+					fmt.Fprint(c.Stderr, "Some terminal output was lost.\r\n")
+				}
+				return conn, stream, start, nil
+			}
+			conn.CloseWithError(0, "")
+			err = e
+		}
+		if errors.Is(err, ErrResumeDenied) {
+			return nil, nil, 0, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, nil, 0, fmt.Errorf("cannot resume session: %w", err)
+		case <-time.After(delay):
+			delay = min(3*time.Second, delay*2)
+		}
+	}
+}
+
+var ErrResumeDenied = errors.New("session expired or denied")
+
+func requestResume(ctx context.Context, conn *quic.Conn, payload []byte, offset uint64) (*quic.Stream, uint64, error) {
+	stream, err := conn.OpenStreamSync(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	deadline, _ := ctx.Deadline()
+	if d := time.Now().Add(5 * time.Second); d.Before(deadline) {
+		deadline = d
+	}
+	stream.SetDeadline(deadline)
+	f := frames{out: stream}
+	if err = f.send(resume, payload); err != nil {
+		return nil, 0, err
+	}
+	kind, data, err := receive(stream)
+	if err != nil {
+		return nil, 0, err
+	}
+	if kind == retry {
+		return nil, 0, errors.New("previous connection still active")
+	}
+	if kind != resumed || len(data) != 8 || binary.BigEndian.Uint64(data) < offset {
+		return nil, 0, ErrResumeDenied
+	}
+	stream.SetDeadline(time.Time{})
+	return stream, binary.BigEndian.Uint64(data), nil
+}

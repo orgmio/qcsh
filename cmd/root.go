@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/orgmio/qcsh/cmd/session"
+	"github.com/orgmio/qcsh/internal/session"
 	"github.com/spf13/cobra"
 )
 

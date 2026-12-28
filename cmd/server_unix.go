@@ -9,8 +9,8 @@ import (
 	"net"
 	"strconv"
 
-	"github.com/orgmio/qcsh/cmd/auth"
-	"github.com/orgmio/qcsh/cmd/session"
+	"github.com/orgmio/qcsh/internal/auth"
+	"github.com/orgmio/qcsh/internal/session"
 	"github.com/orgmio/qcsh/internal/transport"
 )
 

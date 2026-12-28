@@ -1,6 +1,6 @@
 # QCSH 密钥登录
 
-客户端和服务端都需要支持 `qcsh/6`。服务端仍需 CGO 和 PAM 检查系统账户状态。
+服务端需要 CGO 和 PAM 检查系统账户状态。
 
 ## 1. 客户端生成密钥
 
@@ -28,9 +28,9 @@ cat >> ~/.qcsh/authorized_keys
 ## 3. 客户端连接
 
 ```sh
-qcsh mo@host
-qcsh -i ~/.qcsh/id_ed25519.key mo@host 'pwd'
-qcsh --password mo@host
+qcsh root@host
+qcsh -i ~/.qcsh/id_ed25519.key root@host
+qcsh --password root@host
 ```
 
 首次连接先核对服务端指纹。默认私钥不存在时提示输入系统密码。如果密钥被拒绝，请检查目标账号和白名单，或显式使用 `--password`。
