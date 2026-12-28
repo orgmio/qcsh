@@ -1,0 +1,25 @@
+[log]
+enabled = true
+level = "info"
+dir = "/etc/qcsh/log.log"
+
+[server]
+listen = "0.0.0.0"
+port = 2159
+work_dir = "/etc/qcsh"
+
+[auth]
+password = true
+public_key = true
+permit_root_login = true
+max_attempts = 5
+
+[session]
+max_connections = 256
+max_sessions_per_user = 10
+idle_timeout = "3m"
+resume_timeout = "90s"
+resume_buffer = "256KiB"
+
+[transport]
+compression = true

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"log/slog"
 	"net"
 	"time"
 
@@ -29,8 +30,9 @@ func Listen(address string, cert tls.Certificate) (*quic.Listener, error) {
 	})
 }
 
-func Serve(ctx context.Context, listener *quic.Listener, handle func(*quic.Stream, net.Addr, tls.ConnectionState) error) error {
+func Serve(ctx context.Context, listener *quic.Listener, limit int, log *slog.Logger, handle func(*quic.Stream, net.Addr, tls.ConnectionState) error) error {
 	defer listener.Close()
+	slots := make(chan struct{}, limit)
 	for {
 		conn, err := listener.Accept(ctx)
 		if err != nil {
@@ -39,8 +41,18 @@ func Serve(ctx context.Context, listener *quic.Listener, handle func(*quic.Strea
 			}
 			return err
 		}
+		select {
+		case slots <- struct{}{}:
+		default:
+			log.Warn("Connection limit reached", "peer", conn.RemoteAddr())
+			conn.CloseWithError(1, "connection limit reached")
+			continue
+		}
 		conn.SetCongestionControl(bbr.NewSender(conn.InitialPacketSize()))
-		go serveConn(ctx, conn, handle)
+		go func() {
+			defer func() { <-slots }()
+			serveConn(ctx, conn, handle)
+		}()
 	}
 }
 
@@ -61,5 +73,6 @@ func serveConn(ctx context.Context, conn *quic.Conn, handle func(*quic.Stream, n
 	select {
 	case <-conn.Context().Done():
 	case <-ctx.Done():
+	case <-time.After(15 * time.Second):
 	}
 }

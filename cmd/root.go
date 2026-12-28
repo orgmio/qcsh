@@ -44,7 +44,7 @@ var serverCmd = &cobra.Command{
 		if runtime.GOOS == "windows" {
 			return errors.New("Server is unavaliable on your paltform")
 		}
-		cfg, err := loadServerConfig(serverConfigPath, !cmd.Flags().Changed("config"))
+		cfg, err := loadServerConfig(serverConfigPath)
 		if err != nil {
 			return err
 		}

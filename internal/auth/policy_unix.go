@@ -14,6 +14,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/orgmio/qcsh/internal/config"
 )
 
 var denied = errors.New("account not permitted")
@@ -27,12 +29,13 @@ type Account struct {
 // Policy 在同一个服务的所有会话间共享登录限制。
 type Policy struct {
 	guard   loginGuard
+	rules   config.Auth
 	uid     int
 	backend Backend
 	groups  func(*user.User) ([]string, error)
 }
 
-func NewPolicy() (*Policy, error) {
+func NewPolicy(rules config.Auth) (*Policy, error) {
 	if !pamAvailable {
 		return nil, errors.New("server requires a CGO build with PAM")
 	}
@@ -41,7 +44,7 @@ func NewPolicy() (*Policy, error) {
 		Password:   systemLogin,
 		KeyAccount: keyAccount,
 		Check:      CheckLogin,
-	}), nil
+	}, rules), nil
 }
 
 // Backend 提供系统账户查询和认证操作，便于集成测试使用隔离账户。
@@ -52,12 +55,15 @@ type Backend struct {
 	Check      func(*user.User) (string, error)
 }
 
-func NewPolicyWithBackend(b Backend) *Policy {
-	return &Policy{uid: os.Geteuid(), backend: b, groups: (*user.User).GroupIds}
+func NewPolicyWithBackend(b Backend, rules config.Auth) *Policy {
+	return &Policy{rules: rules, guard: loginGuard{limit: rules.MaxAttempts}, uid: os.Geteuid(), backend: b, groups: (*user.User).GroupIds}
 }
 
 // Authenticate 只接受与本次 TLS 握手相匹配的认证方式。
 func (p *Policy) Authenticate(name, host string, byKey bool, password []byte, state tls.ConnectionState) (Account, error) {
+	if byKey && !p.rules.PublicKey || !byKey && !p.rules.Password || name == "root" && !p.rules.PermitRoot {
+		return Account{}, denied
+	}
 	var key ed25519.PublicKey
 	if byKey {
 		if len(password) != 0 || len(state.PeerCertificates) != 1 {

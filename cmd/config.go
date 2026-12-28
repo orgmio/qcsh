@@ -4,39 +4,22 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/pelletier/go-toml/v2"
+	"github.com/orgmio/qcsh/internal/config"
 )
 
 const configPath = "/etc/qcsh/config.toml"
 
-type ServerConfig struct {
-	Listen    string `toml:"listen"`
-	Port      int    `toml:"port"`
-	Directory string `toml:"directory"`
-}
-
-func loadServerConfig(path string, allowMissing bool) (ServerConfig, error) {
-	var cfg struct {
-		Server ServerConfig `toml:"server"`
-	}
-	cfg.Server = ServerConfig{
-		Listen:    "0.0.0.0",
-		Port:      2159,
-		Directory: "/etc/qcsh",
-	}
-
-	data, err := os.ReadFile(path)
-	if allowMissing && os.IsNotExist(err) {
-		return cfg.Server, nil
-	}
+func loadServerConfig(path string) (config.Config, error) {
+	cfg, err := config.Load(path)
 	if err != nil {
-		return ServerConfig{}, err
+		return cfg, err
 	}
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return ServerConfig{}, fmt.Errorf("%s: %w", path, err)
+	info, err := os.Stat(cfg.Server.WorkDir)
+	if err != nil {
+		return cfg, fmt.Errorf("server.work_dir: %w", err)
 	}
-	if cfg.Server.Port < 1 || cfg.Server.Port > 65535 {
-		return ServerConfig{}, fmt.Errorf("%s: server.port must be between 1 and 65535", path)
+	if !info.IsDir() {
+		return cfg, fmt.Errorf("server.work_dir is not a directory: %s", cfg.Server.WorkDir)
 	}
-	return cfg.Server, nil
+	return cfg, nil
 }

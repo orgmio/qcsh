@@ -6,9 +6,9 @@ import (
 )
 
 func TestLoginGuard(t *testing.T) {
-	var g loginGuard
+	g := loginGuard{limit: 2}
 	now := time.Now()
-	for range 5 {
+	for range 2 {
 		if !g.begin("a", now) || g.begin("a", now) {
 			t.Fatal("incorrect concurrency limit")
 		}

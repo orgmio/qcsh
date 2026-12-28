@@ -13,13 +13,13 @@ import (
 	"github.com/apernet/quic-go"
 )
 
-const gracePeriod = 2 * time.Minute
-
 type registry struct {
 	ctx     context.Context
 	mu      sync.Mutex
 	entries map[token]*terminal
 	grace   time.Duration
+	idle    time.Duration
+	buffer  int
 }
 
 func peerKey(state tls.ConnectionState) string {
@@ -100,8 +100,13 @@ func (reg *registry) attach(id token, t *terminal, stream *quic.Stream, f *frame
 	done := make(chan struct{})
 	defer close(done)
 	defer stream.CancelRead(0)
+	idle := watchIdle(reg.idle, func() {
+		stream.SetWriteDeadline(time.Now().Add(time.Second))
+		t.cancel()
+	})
+	defer idle.stop()
 	failed := make(chan error, 1)
-	go func() { failed <- t.readInput(stream, done) }()
+	go func() { failed <- t.readInput(stream, done, idle) }()
 	for {
 		select {
 		case <-reg.ctx.Done():
@@ -123,10 +128,11 @@ func (reg *registry) attach(id token, t *terminal, stream *quic.Stream, f *frame
 				}
 			}
 			// 写入成功不代表对端已收到，保留最近的输出供按偏移补发。
+			idle.touch()
 			t.total += uint64(len(data))
 			t.history = append(t.history, data...)
-			if len(t.history) > 256<<10 {
-				t.history = t.history[len(t.history)-(256<<10):]
+			if len(t.history) > reg.buffer {
+				t.history = t.history[len(t.history)-reg.buffer:]
 			}
 			if err := f.send(stdout, data); err != nil {
 				return err

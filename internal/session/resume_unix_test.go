@@ -26,3 +26,14 @@ func TestDetachedTerminalExpires(t *testing.T) {
 		t.Fatal("detached terminal still running")
 	}
 }
+
+func TestUserQuota(t *testing.T) {
+	q := quota{limit: 1, users: make(map[string]int)}
+	if !q.acquire("1") || q.acquire("1") || !q.acquire("2") {
+		t.Fatal("incorrect user limit")
+	}
+	q.release("1")
+	if !q.acquire("1") {
+		t.Fatal("quota not released")
+	}
+}

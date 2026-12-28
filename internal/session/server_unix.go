@@ -7,22 +7,35 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"time"
 
 	"github.com/apernet/quic-go"
-
 	"github.com/orgmio/qcsh/internal/auth"
+	"github.com/orgmio/qcsh/internal/config"
 )
 
 // Server 使用同一份认证策略处理多个连接。
 type Server struct {
-	Policy   *auth.Policy
-	sessions registry
+	Policy      *auth.Policy
+	sessions    registry
+	quota       quota
+	log         *slog.Logger
+	compression bool
 }
 
-func NewServer(ctx context.Context, policy *auth.Policy) *Server {
-	return &Server{Policy: policy, sessions: registry{ctx: ctx, entries: make(map[token]*terminal), grace: gracePeriod}}
+func NewServer(ctx context.Context, policy *auth.Policy, cfg config.Config, log *slog.Logger) *Server {
+	return &Server{
+		Policy: policy, log: log, compression: cfg.Transport.Compression,
+		quota: quota{users: make(map[string]int), limit: cfg.Session.MaxSessions},
+		sessions: registry{
+			ctx: ctx, entries: make(map[token]*terminal),
+			grace:  time.Duration(cfg.Session.Grace),
+			idle:   time.Duration(cfg.Session.Idle),
+			buffer: int(cfg.Session.Buffer),
+		},
+	}
 }
 
 func (s *Server) Serve(stream *quic.Stream, peer net.Addr, state tls.ConnectionState) error {
@@ -53,22 +66,37 @@ func (s *Server) Serve(stream *quic.Stream, peer net.Addr, state tls.ConnectionS
 		clear(password)
 	}
 	if err != nil || a.User == nil {
+		s.log.Warn("Authentication failed", "peer", peer, "user", r.User)
 		if err := f.send(stderr, []byte("Authentication failed\n")); err != nil {
 			return err
 		}
 		return f.send(exit, []byte{126})
 	}
+	if !s.quota.acquire(a.Uid) {
+		s.log.Warn("Session limit reached", "user", a.Username)
+		if err := f.send(stderr, []byte("Session limit reached\n")); err != nil {
+			return err
+		}
+		return f.send(exit, []byte{125})
+	}
+	log := s.log.With("user", a.Username, "peer", peer)
+	log.Info("Session opened", "public_key", byKey)
+	release := func() { s.quota.release(a.Uid); log.Info("Session closed") }
+	r.Brotli = r.Brotli && s.compression
 	if r.Brotli {
 		if err := f.send(brotliReady, nil); err != nil {
+			release()
 			return err
 		}
 		f.brotli = true
 	}
 	if len(r.Command) == 0 {
-		return s.interactive(a, stream, r, state)
+		return s.interactive(a, stream, r, state, release)
 	}
-	code, err := runSession(a, stream, f, r)
+	defer release()
+	code, err := runSession(a, stream, f, r, s.sessions.idle)
 	if err != nil {
+		log.Error("Command failed", "error", err)
 		if e := f.send(stderr, []byte(err.Error()+"\n")); e != nil {
 			return e
 		}

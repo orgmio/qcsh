@@ -124,18 +124,6 @@ func readFrame(in io.Reader, allowBrotli bool) (byte, []byte, error) {
 	return kind, decoded, nil
 }
 
-type output struct {
-	f    *frames
-	kind byte
-}
-
-func (o output) Write(p []byte) (int, error) {
-	if err := o.f.send(o.kind, p); err != nil {
-		return 0, err
-	}
-	return len(p), nil
-}
-
 type token [32]byte
 
 func (f *frames) replace(w io.Writer) {

@@ -5,12 +5,14 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/user"
 	"path/filepath"
 	"testing"
 
 	"github.com/orgmio/qcsh/internal/auth"
+	"github.com/orgmio/qcsh/internal/config"
 	"github.com/orgmio/qcsh/internal/session"
 	"github.com/orgmio/qcsh/internal/transport"
 )
@@ -19,19 +21,25 @@ const testPassword = "qcsh-test-fixture"
 
 func testServer(t *testing.T) (string, auth.Account) {
 	t.Helper()
+	return configuredServer(t, func(*config.Config) {})
+}
+
+func configuredServer(t *testing.T, configure func(*config.Config)) (string, auth.Account) {
+	t.Helper()
 	if os.Geteuid() == 0 {
 		t.Skip("run shell tests as a regular user")
 	}
-	cfg, err := loadServerConfig("../config.toml", false)
-	if os.IsNotExist(err) {
+	if _, err := os.Stat("../config.toml"); os.IsNotExist(err) {
 		t.Skip("local config.toml required")
 	}
+	cfg, err := config.Load("../config.toml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if filepath.Clean(cfg.Directory) != "config" {
+	if filepath.Clean(cfg.Server.WorkDir) != "config" {
 		t.Fatal("expected config/ for local tests")
 	}
+	configure(&cfg)
 	dir, err := os.MkdirTemp("../config", "session-")
 	if err != nil {
 		t.Fatal(err)
@@ -79,7 +87,9 @@ func testServer(t *testing.T) (string, auth.Account) {
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
 	go func() {
-		done <- transport.Serve(ctx, listener, session.NewServer(ctx, auth.NewPolicyWithBackend(backend)).Serve)
+		log := slog.New(slog.DiscardHandler)
+		server := session.NewServer(ctx, auth.NewPolicyWithBackend(backend, cfg.Auth), cfg, log)
+		done <- transport.Serve(ctx, listener, cfg.Session.MaxConnections, log, server.Serve)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
 	return listener.Addr().String(), a

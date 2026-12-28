@@ -10,6 +10,7 @@ type loginGuard struct {
 	mu     sync.Mutex
 	hosts  map[string]attempt
 	active int
+	limit  int
 }
 type attempt struct {
 	busy     bool
@@ -43,7 +44,7 @@ func (g *loginGuard) begin(host string, now time.Time) bool {
 	if !now.Before(a.until) {
 		a = attempt{}
 	}
-	if a.failures >= 5 {
+	if a.failures >= g.limit {
 		return false
 	}
 	a.busy = true

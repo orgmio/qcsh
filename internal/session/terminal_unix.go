@@ -29,7 +29,7 @@ type terminal struct {
 	total   uint64
 }
 
-func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, state tls.ConnectionState) error {
+func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, state tls.ConnectionState, release func()) error {
 	reg := &s.sessions
 	ctx, cancel := context.WithCancel(reg.ctx)
 	cmd := shell(ctx, a, r)
@@ -37,6 +37,8 @@ func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, sta
 	f := &frames{out: stream, brotli: r.Brotli}
 	if err != nil {
 		cancel()
+		release()
+		s.log.Error("Terminal failed", "error", err)
 		f.send(stderr, []byte("Cannot start terminal\n"))
 		return f.send(exit, []byte{125})
 	}
@@ -53,6 +55,7 @@ func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, sta
 			t.timer.Stop()
 		}
 		reg.mu.Unlock()
+		release()
 		master.Close()
 	})
 	go func() {
@@ -102,7 +105,7 @@ func (t *terminal) readPTY(ctx context.Context) {
 	}
 }
 
-func (t *terminal) readInput(stream *quic.Stream, done <-chan struct{}) error {
+func (t *terminal) readInput(stream *quic.Stream, done <-chan struct{}, idle *idleTimer) error {
 	for {
 		kind, data, err := readFrame(stream, t.brotli)
 		if err != nil {
@@ -117,6 +120,7 @@ func (t *terminal) readInput(stream *quic.Stream, done <-chan struct{}) error {
 				return err
 			}
 		case stdin, eof:
+			idle.touch()
 			if kind == eof {
 				data = []byte{4}
 			}

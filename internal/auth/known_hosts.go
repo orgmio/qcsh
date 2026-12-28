@@ -27,7 +27,7 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 		}
 		if fields[0] == address {
 			if fields[1] != fingerprint {
-				return fmt.Errorf("server key changed for %s, refusing connection", address)
+				return confirmChangedKey(address, fields[1], fingerprint, input)
 			}
 			return nil
 		}
@@ -54,4 +54,25 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 	}
 	_, err = fmt.Fprintln(file, address, fingerprint)
 	return err
+}
+
+// 指纹变化时仅允许本次连接，不覆盖已保存的指纹。
+func confirmChangedKey(address, saved, received string, input *bufio.Reader) error {
+	if input == nil {
+		return fmt.Errorf("server key changed for %s, terminal confirmation required", address)
+	}
+	fmt.Fprintf(os.Stderr, "WARNING: Server key changed for %s. This could be an impersonation attempt.\nSaved:    %s\nReceived: %s\n", address, saved, received)
+	for {
+		fmt.Fprint(os.Stderr, "Continue this time only? [Y/n] ")
+		answer, err := input.ReadString('\n')
+		if err != nil {
+			return fmt.Errorf("server key not accepted: %w", err)
+		}
+		switch strings.ToLower(strings.TrimSuffix(strings.TrimSuffix(answer, "\n"), "\r")) {
+		case "", "y", "yes":
+			return nil
+		case "n", "no":
+			return fmt.Errorf("server key not accepted")
+		}
+	}
 }

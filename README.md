@@ -10,9 +10,9 @@
 
 ### ⚙️ 对于服务端
 
-只需要简单起个配置文件`/etc/qcsh/config.toml`。
+先建好`/etc/qcsh`目录，再运行`qcsh server`，首次启动会自动生成`/etc/qcsh/config.toml`。
 
-它的内容像这样(这也是默认内容):
+默认的服务端配置如下，其他选项详见[配置文件](docs/config.md)。
 
 > QUICShell默认工作在UDP 2159端口。
 
@@ -20,7 +20,7 @@
 [server]
 listen = "0.0.0.0"
 port = 2159
-directory = "/etc/qcsh"
+work_dir = "/etc/qcsh"
 ```
 
 ### ⚙️ 对于客户端

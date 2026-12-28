@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/orgmio/qcsh/internal/auth"
+	"github.com/orgmio/qcsh/internal/config"
 	"github.com/orgmio/qcsh/internal/session"
 	"github.com/orgmio/qcsh/internal/transport"
 )
@@ -75,11 +76,11 @@ func TestKeyLogin(t *testing.T) {
 }
 
 func TestSelectIdentity(t *testing.T) {
-	cfg, err := loadServerConfig("../config.toml", false)
-	if os.IsNotExist(err) {
+	if _, err := os.Stat("../config.toml"); os.IsNotExist(err) {
 		t.Skip("local config.toml required")
 	}
-	if err != nil || filepath.Clean(cfg.Directory) != "config" {
+	cfg, err := config.Load("../config.toml")
+	if err != nil || filepath.Clean(cfg.Server.WorkDir) != "config" {
 		t.Fatal("expected config/ for local tests")
 	}
 	home, err := os.MkdirTemp("../config", "identity-")

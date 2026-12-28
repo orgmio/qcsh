@@ -10,16 +10,22 @@ import (
 	"strconv"
 
 	"github.com/orgmio/qcsh/internal/auth"
+	"github.com/orgmio/qcsh/internal/config"
 	"github.com/orgmio/qcsh/internal/session"
 	"github.com/orgmio/qcsh/internal/transport"
 )
 
-func runServer(ctx context.Context, cfg ServerConfig) error {
-	policy, err := auth.NewPolicy()
+func runServer(ctx context.Context, cfg config.Config) error {
+	log, closeLog, err := openLog(cfg.Log)
+	if err != nil {
+		return fmt.Errorf("open log: %w", err)
+	}
+	defer closeLog()
+	policy, err := auth.NewPolicy(cfg.Auth)
 	if err != nil {
 		return err
 	}
-	cert, err := auth.LoadServerCertificate(cfg.Directory)
+	cert, err := auth.LoadServerCertificate(cfg.Server.WorkDir)
 	if err != nil {
 		return fmt.Errorf("load server certificate: %w", err)
 	}
@@ -27,11 +33,17 @@ func runServer(ctx context.Context, cfg ServerConfig) error {
 	if err != nil {
 		return err
 	}
-	addr := net.JoinHostPort(cfg.Listen, strconv.Itoa(cfg.Port))
+	addr := net.JoinHostPort(cfg.Server.Listen, strconv.Itoa(cfg.Server.Port))
 	listener, err := transport.Listen(addr, cert)
 	if err != nil {
 		return err
 	}
 	fmt.Printf("Listening on %s (UDP, BBR)\nServer key: %s\n", listener.Addr(), transport.Fingerprint(leaf))
-	return transport.Serve(ctx, listener, session.NewServer(ctx, policy).Serve)
+	log.Info("Listening", "address", listener.Addr().String())
+	server := session.NewServer(ctx, policy, cfg, log)
+	err = transport.Serve(ctx, listener, cfg.Session.MaxConnections, log, server.Serve)
+	if err != nil && ctx.Err() == nil {
+		log.Error("Listener stopped", "error", err)
+	}
+	return err
 }

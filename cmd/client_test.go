@@ -13,8 +13,8 @@ import (
 )
 
 func TestHostTrust(t *testing.T) {
-	addr, _ := testServer(t)
-	path := filepath.Join(t.TempDir(), "known_hosts")
+	addr, account := testServer(t)
+	path := filepath.Join(account.HomeDir, "known_hosts")
 	for _, answer := range []string{"no\n", "yes\n", ""} {
 		conn, err := transport.Dial(t.Context(), addr, func(key string) error {
 			return auth.VerifyHost(path, addr, key, bufio.NewReader(strings.NewReader(answer)))
@@ -33,7 +33,17 @@ func TestHostTrust(t *testing.T) {
 		}
 		conn.CloseWithError(0, "")
 	}
-	if err := auth.VerifyHost(path, addr, "changed", bufio.NewReader(strings.NewReader("yes\n"))); err == nil {
-		t.Fatal("accepted changed key")
+	for _, answer := range []string{"n\n", "no\n", "", "y", " \n", "invalid\n"} {
+		if err := auth.VerifyHost(path, addr, "changed", bufio.NewReader(strings.NewReader(answer))); err == nil {
+			t.Fatalf("accepted changed key with %q", answer)
+		}
+	}
+	for _, answer := range []string{"\n", "y\n", "yes\n", "Y\r\n", "invalid\ny\n"} {
+		if err := auth.VerifyHost(path, addr, "changed", bufio.NewReader(strings.NewReader(answer))); err != nil {
+			t.Fatalf("rejected %q: %v", answer, err)
+		}
+	}
+	if err := auth.VerifyHost(path, addr, "changed", nil); err == nil {
+		t.Fatal("trusted changed key without confirmation")
 	}
 }

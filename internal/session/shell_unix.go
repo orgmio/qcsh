@@ -30,12 +30,17 @@ func shell(ctx context.Context, a auth.Account, r request) *exec.Cmd {
 }
 
 // 单次命令始终绑定原连接，避免重连时重复执行。
-func runSession(a auth.Account, stream *quic.Stream, f *frames, r request) (byte, error) {
+func runSession(a auth.Account, stream *quic.Stream, f *frames, r request, timeout time.Duration) (byte, error) {
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	cmd := shell(ctx, a, r)
-	cmd.Stdout = output{f, stdout}
-	cmd.Stderr = output{f, stderr}
+	idle := watchIdle(timeout, func() {
+		stream.SetWriteDeadline(time.Now().Add(time.Second))
+		cancel()
+	})
+	defer idle.stop()
+	cmd.Stdout = output{f, stdout, idle}
+	cmd.Stderr = output{f, stderr, idle}
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
 		return 0, err
@@ -53,6 +58,7 @@ func runSession(a auth.Account, stream *quic.Stream, f *frames, r request) (byte
 			}
 			switch kind {
 			case stdin:
+				idle.touch()
 				if _, err := pipe.Write(data); err != nil {
 					return
 				}
@@ -80,4 +86,18 @@ func waitShell(cmd *exec.Cmd) (byte, error) {
 		return byte(128 + status.Signal()), nil
 	}
 	return byte(status.ExitStatus()), nil
+}
+
+type output struct {
+	f    *frames
+	kind byte
+	idle *idleTimer
+}
+
+func (o output) Write(p []byte) (int, error) {
+	o.idle.touch()
+	if err := o.f.send(o.kind, p); err != nil {
+		return 0, err
+	}
+	return len(p), nil
 }
