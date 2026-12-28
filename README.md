@@ -6,13 +6,13 @@
 
 通常，QUICShell默认既可以作为客户端也可以作为服务端，取决于你的命令。
 
-下面是简短的配置文件示例，如希望获得更全面的文档，请转到[docs](docs/)。
+下面是简短的配置文件示例，如希望获得更全面的文档，请转到[docs](https://github.com/orgmio/qcsh/tree/main/docs。
 
 ### ⚙️ 对于服务端
 
 先建好`/etc/qcsh`目录，再运行`qcsh server`，首次启动会自动生成`/etc/qcsh/config.toml`。
 
-默认的服务端配置如下，其他选项详见[配置文件](docs/config.md)。
+默认的服务端配置如下。
 
 > QUICShell默认工作在UDP 2159端口。
 

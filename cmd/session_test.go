@@ -130,6 +130,9 @@ func TestInteractiveClient(t *testing.T) {
 	}
 	io.WriteString(master, "sleep 0.5; stty size; exit 0\r")
 	io.Copy(&result, master)
+	if bytes.Count(result.Bytes(), []byte(testWelcome)) != 1 {
+		t.Fatal("expected one login message")
+	}
 	if bytes.Contains(result.Bytes(), []byte(testPassword)) {
 		t.Fatal("password echoed")
 	}

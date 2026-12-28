@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/apernet/quic-go"
-	"github.com/creack/pty"
+
 	"github.com/orgmio/qcsh/internal/auth"
 )
 
@@ -33,10 +33,20 @@ func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, sta
 	reg := &s.sessions
 	ctx, cancel := context.WithCancel(reg.ctx)
 	cmd := shell(ctx, a, r)
-	master, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: r.Rows, Cols: r.Cols})
+	login := a.Login
+	a.Login = nil
+	closeLogin := func() {
+		if login != nil {
+			if err := login.Close(); err != nil {
+				s.log.Error("PAM session cleanup failed", "user", a.Username, "error", err)
+			}
+		}
+	}
+	master, message, err := startTerminal(cmd, login, r)
 	f := &frames{out: stream, brotli: r.Brotli}
 	if err != nil {
 		cancel()
+		closeLogin()
 		release()
 		s.log.Error("Terminal failed", "error", err)
 		f.send(stderr, []byte("Cannot start terminal\n"))
@@ -60,12 +70,13 @@ func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, sta
 	})
 	go func() {
 		code, err := waitShell(cmd)
+		closeLogin()
 		if err != nil {
 			code = 125
 		}
 		t.status <- code
 	}()
-	go t.readPTY(ctx)
+	go t.readPTY(ctx, message)
 	// PTY 写入可能阻塞，保持输出和断线检测独立运行。
 	go func() {
 		for {
@@ -87,7 +98,8 @@ func (s *Server) interactive(a auth.Account, stream *quic.Stream, r request, sta
 }
 
 // 队列填满后暂停读取，让终端自行施加背压。
-func (t *terminal) readPTY(ctx context.Context) {
+func (t *terminal) readPTY(ctx context.Context, message string) {
+	t.greet(ctx, message)
 	defer close(t.out)
 	for {
 		buf := make([]byte, 16384)

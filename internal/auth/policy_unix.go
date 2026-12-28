@@ -20,7 +20,14 @@ import (
 
 var denied = errors.New("account not permitted")
 
+// Login 对应一次交互登录，认证通过后才绑定终端。
+type Login interface {
+	Open(tty string) (string, error)
+	Close() error
+}
+
 type Account struct {
+	Login Login
 	*user.User
 	Shell      string
 	Credential *syscall.Credential
@@ -41,6 +48,7 @@ func NewPolicy(rules config.Auth) (*Policy, error) {
 	}
 	return NewPolicyWithBackend(Backend{
 		Lookup:     user.Lookup,
+		Begin:      beginLogin,
 		Password:   systemLogin,
 		KeyAccount: keyAccount,
 		Check:      CheckLogin,
@@ -49,6 +57,7 @@ func NewPolicy(rules config.Auth) (*Policy, error) {
 
 // Backend 提供系统账户查询和认证操作，便于集成测试使用隔离账户。
 type Backend struct {
+	Begin      func(string, string, []byte) (Login, error)
 	Lookup     func(string) (*user.User, error)
 	Password   func(string, string, []byte) error
 	KeyAccount func(string, string) error
@@ -60,7 +69,7 @@ func NewPolicyWithBackend(b Backend, rules config.Auth) *Policy {
 }
 
 // Authenticate 只接受与本次 TLS 握手相匹配的认证方式。
-func (p *Policy) Authenticate(name, host string, byKey bool, password []byte, state tls.ConnectionState) (Account, error) {
+func (p *Policy) Authenticate(name, host string, byKey bool, password []byte, state tls.ConnectionState, interactive bool) (Account, error) {
 	if byKey && !p.rules.PublicKey || !byKey && !p.rules.Password || name == "root" && !p.rules.PermitRoot {
 		return Account{}, denied
 	}
@@ -74,19 +83,13 @@ func (p *Policy) Authenticate(name, host string, byKey bool, password []byte, st
 		if !ok || len(key) != ed25519.PublicKeySize {
 			return Account{}, denied
 		}
-	} else if len(password) > 1024 || len(state.PeerCertificates) != 0 {
+	} else if len(password) == 0 || bytes.IndexByte(password, 0) >= 0 || len(password) > 1024 || len(state.PeerCertificates) != 0 {
 		return Account{}, denied
 	}
 	if !p.guard.begin(host, time.Now()) {
 		return Account{}, denied
 	}
-	var a Account
-	var err error
-	if byKey {
-		a, err = p.login(name, host, nil, key)
-	} else {
-		a, err = p.authorize(name, host, password)
-	}
+	a, err := p.login(name, host, password, key, interactive)
 	p.guard.finish(host, err == nil, time.Now())
 	return a, err
 }
@@ -120,14 +123,7 @@ func credentials(u *user.User, groups []string) (*syscall.Credential, error) {
 }
 
 // 使用系统查到的身份和家目录。客户端只提供登录名，不能指定 UID 或组。
-func (p *Policy) authorize(name, remote string, password []byte) (Account, error) {
-	if len(password) == 0 || len(password) > 1024 || bytes.IndexByte(password, 0) >= 0 {
-		return Account{}, denied
-	}
-	return p.login(name, remote, password, nil)
-}
-
-func (p *Policy) login(name, remote string, password []byte, key ed25519.PublicKey) (Account, error) {
+func (p *Policy) login(name, remote string, password []byte, key ed25519.PublicKey, interactive bool) (Account, error) {
 	if name == "" || len(name) > 255 || strings.HasPrefix(name, "-") || strings.ContainsAny(name, "/:\x00\r\n") {
 		return Account{}, denied
 	}
@@ -139,11 +135,7 @@ func (p *Policy) login(name, remote string, password []byte, key ed25519.PublicK
 	if err != nil || (uid == 0 && name != "root") || (p.uid != 0 && int(uid) != p.uid) {
 		return Account{}, denied
 	}
-	if key != nil {
-		if verifyUserKey(u.HomeDir, uid, key) != nil || p.backend.KeyAccount(name, remote) != nil {
-			return Account{}, denied
-		}
-	} else if len(password) == 0 || p.backend.Password(name, remote, password) != nil {
+	if key != nil && verifyUserKey(u.HomeDir, uid, key) != nil {
 		return Account{}, denied
 	}
 	shell, err := p.backend.Check(u)
@@ -160,6 +152,16 @@ func (p *Policy) login(name, remote string, password []byte, key ed25519.PublicK
 		if err != nil {
 			return Account{}, err
 		}
+	}
+	if interactive && p.backend.Begin != nil {
+		a.Login, err = p.backend.Begin(name, remote, password)
+	} else if key != nil {
+		err = p.backend.KeyAccount(name, remote)
+	} else {
+		err = p.backend.Password(name, remote, password)
+	}
+	if err != nil {
+		return Account{}, denied
 	}
 	return a, nil
 }
@@ -193,7 +195,7 @@ func validShell(shell string) bool {
 // 恢复前重新检查账户状态及公钥授权，不需要保留密码。
 func (p *Policy) CanResume(a Account, host string, state tls.ConnectionState) bool {
 	if len(state.PeerCertificates) > 0 {
-		b, err := p.Authenticate(a.Username, host, true, nil, state)
+		b, err := p.Authenticate(a.Username, host, true, nil, state, false)
 		return err == nil && *b.User == *a.User
 	}
 	u, err := p.backend.Lookup(a.Username)

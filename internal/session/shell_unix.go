@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -21,6 +22,9 @@ func shell(ctx context.Context, a auth.Account, r request) *exec.Cmd {
 		args = []string{"-c", strings.Join(r.Command, " ")}
 	}
 	cmd := exec.CommandContext(ctx, a.Shell, args...)
+	if interactive {
+		cmd.Args[0] = "-" + filepath.Base(a.Shell)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: a.Credential, Setpgid: !interactive}
 	cmd.Dir = a.HomeDir
 	cmd.Env = []string{"HOME=" + a.HomeDir, "USER=" + a.Username, "LOGNAME=" + a.Username, "SHELL=" + a.Shell, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TERM=" + r.Term}

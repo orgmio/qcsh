@@ -3,9 +3,12 @@
 package auth
 
 import (
+	"crypto/tls"
 	"os/user"
 	"slices"
 	"testing"
+
+	"github.com/orgmio/qcsh/internal/config"
 )
 
 // 模拟账户数据库，不启动特权进程。
@@ -16,7 +19,7 @@ func TestRootPolicy(t *testing.T) {
 	}
 	peers := map[string][]byte{"root": []byte("root-fixture"), "alice": []byte("alice-fixture")}
 	policy := Policy{
-		uid: 0,
+		uid: 0, rules: config.Auth{Password: true, PermitRoot: true}, guard: loginGuard{limit: 100},
 		backend: Backend{Lookup: func(name string) (*user.User, error) {
 			if u := accounts[name]; u != nil {
 				return u, nil
@@ -34,7 +37,7 @@ func TestRootPolicy(t *testing.T) {
 	}
 	for name, peer := range peers {
 		for target := range accounts {
-			a, err := policy.authorize(target, "127.0.0.1", peer)
+			a, err := policy.Authenticate(target, "127.0.0.1", false, peer, tls.ConnectionState{}, false)
 			if name != target {
 				if err == nil {
 					t.Fatalf("%s authorized as %s", name, target)
@@ -56,12 +59,12 @@ func TestRootPolicy(t *testing.T) {
 		}
 	}
 	policy.uid = 1001
-	if _, err := policy.authorize("root", "127.0.0.1", peers["root"]); err == nil {
+	if _, err := policy.Authenticate("root", "127.0.0.1", false, peers["root"], tls.ConnectionState{}, false); err == nil {
 		t.Fatal("unprivileged server accepted root")
 	}
 	policy.uid = 0
 	policy.backend.Check = func(*user.User) (string, error) { return "", denied }
-	if _, err := policy.authorize("alice", "127.0.0.1", peers["alice"]); err == nil {
+	if _, err := policy.Authenticate("alice", "127.0.0.1", false, peers["alice"], tls.ConnectionState{}, false); err == nil {
 		t.Fatal("disabled account accepted")
 	}
 	if validShell("/usr/sbin/nologin") || validShell("/bin/false") {

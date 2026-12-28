@@ -70,7 +70,7 @@ func TestReconnect(t *testing.T) {
 		}
 	})
 	err = c.RunContext(ctx, stream, a.Username, nil, []byte(testPassword))
-	if err != session.ExitStatus(17) || strings.Count(out.String(), "before-/") != 1 || !strings.Contains(out.String(), "after-/") || reused {
+	if strings.Count(out.String(), testWelcome) != 1 || err != session.ExitStatus(17) || strings.Count(out.String(), "before-/") != 1 || !strings.Contains(out.String(), "after-/") || reused {
 		t.Fatalf("exit=%v TLS resumed=%v output=%q", err, reused, out.String())
 	}
 }

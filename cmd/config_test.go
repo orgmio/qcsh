@@ -65,8 +65,21 @@ func TestLog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	var console strings.Builder
+	log, closeLog, err := openLog(cfg.Log, &console)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log.Info("hidden")
+	log.Warn("visible")
+	closeLog()
+	if !strings.Contains(console.String(), "visible") || strings.Contains(console.String(), "hidden") {
+		t.Fatalf("console: %s", console.String())
+	}
+	console.Reset()
 	cfg.Log.Dir = filepath.Join(dir, "log.log")
-	log, closeLog, err := openLog(cfg.Log)
+	log, closeLog, err = openLog(cfg.Log, &console)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,14 +87,19 @@ func TestLog(t *testing.T) {
 	log.Warn("visible")
 	closeLog()
 	data, err := os.ReadFile(cfg.Log.Dir)
-	if err != nil || strings.Contains(string(data), "hidden") || !strings.Contains(string(data), "visible") {
+	if err != nil || console.Len() != 0 || strings.Contains(string(data), "hidden") || !strings.Contains(string(data), "visible") {
 		t.Fatalf("log: %s %v", data, err)
 	}
 	cfg.Log.Enabled = false
 	cfg.Log.Dir = dir
-	_, closeLog, err = openLog(cfg.Log)
+	console.Reset()
+	log, closeLog, err = openLog(cfg.Log, &console)
 	if err != nil {
 		t.Fatal(err)
 	}
+	log.Error("disabled")
 	closeLog()
+	if console.Len() != 0 {
+		t.Fatal("disabled logger wrote to terminal")
+	}
 }

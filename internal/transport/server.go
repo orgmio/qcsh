@@ -51,6 +51,9 @@ func Serve(ctx context.Context, listener *quic.Listener, limit int, log *slog.Lo
 		conn.SetCongestionControl(bbr.NewSender(conn.InitialPacketSize()))
 		go func() {
 			defer func() { <-slots }()
+			peer := conn.RemoteAddr().String()
+			log.Info("Connection accepted", "peer", peer)
+			defer log.Info("Connection closed", "peer", peer)
 			serveConn(ctx, conn, handle)
 		}()
 	}

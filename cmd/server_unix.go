@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 
 	"github.com/orgmio/qcsh/internal/auth"
@@ -16,7 +17,7 @@ import (
 )
 
 func runServer(ctx context.Context, cfg config.Config) error {
-	log, closeLog, err := openLog(cfg.Log)
+	log, closeLog, err := openLog(cfg.Log, os.Stderr)
 	if err != nil {
 		return fmt.Errorf("open log: %w", err)
 	}
@@ -38,8 +39,7 @@ func runServer(ctx context.Context, cfg config.Config) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("Listening on %s (UDP, BBR)\nServer key: %s\n", listener.Addr(), transport.Fingerprint(leaf))
-	log.Info("Listening", "address", listener.Addr().String())
+	log.Info("Listening", "address", listener.Addr().String(), "transport", "UDP", "congestion", "BBR", "server_key", transport.Fingerprint(leaf))
 	server := session.NewServer(ctx, policy, cfg, log)
 	err = transport.Serve(ctx, listener, cfg.Session.MaxConnections, log, server.Serve)
 	if err != nil && ctx.Err() == nil {

@@ -62,7 +62,7 @@ func (s *Server) Serve(stream *quic.Stream, peer net.Addr, state tls.ConnectionS
 	var a auth.Account
 	if kind == start && json.Unmarshal(data, &r) == nil {
 		host, _, _ := net.SplitHostPort(peer.String())
-		a, err = s.Policy.Authenticate(r.User, host, byKey, password, state)
+		a, err = s.Policy.Authenticate(r.User, host, byKey, password, state, len(r.Command) == 0)
 		clear(password)
 	}
 	if err != nil || a.User == nil {
@@ -72,6 +72,12 @@ func (s *Server) Serve(stream *quic.Stream, peer net.Addr, state tls.ConnectionS
 		}
 		return f.send(exit, []byte{126})
 	}
+	login := a.Login
+	defer func() {
+		if login != nil {
+			login.Close()
+		}
+	}()
 	if !s.quota.acquire(a.Uid) {
 		s.log.Warn("Session limit reached", "user", a.Username)
 		if err := f.send(stderr, []byte("Session limit reached\n")); err != nil {
@@ -91,6 +97,7 @@ func (s *Server) Serve(stream *quic.Stream, peer net.Addr, state tls.ConnectionS
 		f.brotli = true
 	}
 	if len(r.Command) == 0 {
+		login = nil
 		return s.interactive(a, stream, r, state, release)
 	}
 	defer release()

@@ -74,6 +74,7 @@ func (s *Server) resume(stream *quic.Stream, peer net.Addr, state tls.Connection
 		reg.detach(id, t)
 		return err
 	}
+	s.log.Info("Session resumed", "peer", peer, "user", t.account.Username)
 	return reg.attach(id, t, stream, f)
 }
 

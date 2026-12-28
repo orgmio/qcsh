@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/user"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/orgmio/qcsh/internal/auth"
@@ -69,6 +71,22 @@ func configuredServer(t *testing.T, configure func(*config.Config)) (string, aut
 		}
 		return nil
 	}
+	backend.Begin = func(name, remote string, password []byte) (auth.Login, error) {
+		if password != nil {
+			if err := backend.Password(name, remote, password); err != nil {
+				return nil, err
+			}
+		} else if err := backend.KeyAccount(name, remote); err != nil {
+			return nil, err
+		}
+		login := &testLogin{}
+		t.Cleanup(func() {
+			if !login.closed.Load() {
+				t.Error("login session not closed")
+			}
+		})
+		return login, nil
+	}
 	backend.Check = func(_ *user.User) (string, error) { return auth.CheckLogin(current) }
 	backend.Lookup = func(name string) (*user.User, error) {
 		if name == current.Username {
@@ -94,3 +112,15 @@ func configuredServer(t *testing.T, configure func(*config.Config)) (string, aut
 	t.Cleanup(func() { cancel(); <-done })
 	return listener.Addr().String(), a
 }
+
+const testWelcome = "QCSH login fixture"
+
+type testLogin struct{ closed atomic.Bool }
+
+func (*testLogin) Open(tty string) (string, error) {
+	if !strings.HasPrefix(tty, "/dev/") {
+		return "", fmt.Errorf("invalid terminal")
+	}
+	return testWelcome + "\n", nil
+}
+func (l *testLogin) Close() error { l.closed.Store(true); return nil }

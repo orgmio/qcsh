@@ -13,8 +13,8 @@ func (c Config) validate() error {
 		return fmt.Errorf("server.port must be between 1 and 65535")
 	case strings.TrimSpace(c.Server.WorkDir) == "":
 		return fmt.Errorf("server.work_dir is required")
-	case c.Log.Enabled && strings.TrimSpace(c.Log.Dir) == "":
-		return fmt.Errorf("log.dir is required")
+	case c.Log.Dir != "" && strings.TrimSpace(c.Log.Dir) == "":
+		return fmt.Errorf("log.dir cannot contain only whitespace")
 	case c.Log.Level != "info" && c.Log.Level != "warn" && c.Log.Level != "error":
 		return fmt.Errorf("log.level must be info, warn or error")
 	case c.Auth.MaxAttempts < 1:

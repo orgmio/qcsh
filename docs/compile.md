@@ -2,7 +2,9 @@
 
 众所周知，GitHub Actions是开不出来`macos-latest`的机器了，所以各位macOS用户请自行编译。
 
-而windows用户则只能退化成客户端，因为windows不会暴露标准的pam。
+而windows用户则只能退化成客户端，因为windows不会暴露标准的PAM。
+
+在类Unix或Unix上编译时，一定要打开CGO，否则就会退化成纯客户端。
 
 ## 开始编译
 
