@@ -10,7 +10,7 @@ import (
 	"github.com/apernet/quic-go"
 )
 
-func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*quic.Conn, *quic.Stream, uint64, error) {
+func (c Client) restore(parent context.Context, secret []byte, offset uint64, status *reconnectStatus) (*quic.Conn, *quic.Stream, uint64, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	payload := binary.BigEndian.AppendUint64(secret, offset)
@@ -23,7 +23,7 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*
 			stream, start, e := requestResume(ctx, conn, payload, offset)
 			if e == nil {
 				if start > offset {
-					fmt.Fprint(c.Stderr, "Some terminal output was lost.\r\n")
+					status.lost = true
 				}
 				return conn, stream, start, nil
 			}
@@ -35,7 +35,7 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*
 		}
 		if ctx.Err() == nil && err.Error() != lastError {
 			lastError = err.Error()
-			fmt.Fprintf(c.Stderr, "Reconnect failed: %s. Retrying...\r\n", lastError)
+			status.show("Reconnect failed: " + lastError + ". Retrying...")
 		}
 		select {
 		case <-ctx.Done():

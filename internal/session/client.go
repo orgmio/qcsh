@@ -5,7 +5,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
 	"time"
@@ -119,8 +118,9 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if conn != nil {
 				conn.CloseWithError(0, "")
 			}
-			fmt.Fprint(c.Stderr, "\r\nDisconnected. Reconnecting, input paused...\r\n")
-			conn, stream, offset, err = c.restore(ctx, secret, offset)
+			status := newReconnectStatus(c.Stderr)
+			conn, stream, offset, err = c.restore(ctx, secret, offset, status)
+			status.finish(err == nil)
 			if err != nil {
 				return err
 			}
@@ -132,7 +132,6 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 				size := binary.BigEndian.AppendUint16(nil, uint16(rows))
 				f.send(resize, binary.BigEndian.AppendUint16(size, uint16(cols)))
 			}
-			fmt.Fprint(c.Stderr, "Reconnected.\r\n")
 			continue
 		}
 		switch kind {
