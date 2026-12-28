@@ -5,8 +5,8 @@
 用root执行，脚本会自己选架构、libc和优化等级。
 
 ```sh
-wget -O install.sh https://raw.githubusercontent.com/orgmio/qcsh/main/docs/scripts/install.sh &&
-sh install.sh
+wget -O qcsh.sh https://raw.githubusercontent.com/orgmio/qcsh/main/docs/scripts/qcsh.sh &&
+sh qcsh.sh
 ```
 
 判断不出优化等级就用通用版。
@@ -20,10 +20,11 @@ ARM64目前只提供glibc版，确认支持ARMv9.2时才会选优化版。
 用 root 执行以下命令，更新到最新发布版。
 
 ```sh
-sh install.sh -u
+wget -O qcsh.sh https://raw.githubusercontent.com/orgmio/qcsh/main/docs/scripts/qcsh.sh &&
+sh qcsh.sh -u
 ```
 
-更新只替换 `/usr/bin/qcsh`，保留配置、证书、密钥和 systemd 服务文件。正在运行的服务端需要手动重启才能使用新版。重启会断开当前连接。
+更新只替换 `/usr/bin/qcsh`，保留配置、证书、密钥和 systemd 服务文件。**更新后会自动重启正在运行的 systemd 服务，当前连接会断开。** 已停止的服务不会启动。下载文件与本机程序完全相同时跳过更新和重启。手动启动的服务端需要自行重启。
 
 新版服务端新生成的自签证书有效期为 100 年。已有的 QUICShell 自签证书到期后，服务端会在启动时或下一次 TLS 握手时自动用原私钥续签 100 年，主机指纹保持不变。
 

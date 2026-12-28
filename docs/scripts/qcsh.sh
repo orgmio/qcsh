@@ -82,8 +82,8 @@ echo "$asset"
 case "$#:${1:-}" in
     0:) ;;
     1:--detect) exit 0 ;;
-    1:-u) [ -f /usr/bin/qcsh ] || fail "qcsh is not installed. Run sh install.sh first." ;;
-    *) fail "Usage: install.sh [-u | --detect]" ;;
+    1:-u) [ -f /usr/bin/qcsh ] || fail "qcsh is not installed. Run sh qcsh.sh first." ;;
+    *) fail "Usage: qcsh.sh [-u | --detect]" ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run the installer as root."
 
@@ -91,23 +91,32 @@ esac
 tmp=$(mktemp /usr/bin/.qcsh.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
-download "https://github.com/orgmio/qcsh/releases/latest/download/$asset" "$tmp"
+download "https://github.com/orgmio/qcsh/releases/latest/download/$asset?ts=$(date +%s)" "$tmp"
 chmod 755 "$tmp"
 "$tmp" version || fail "Cannot run $asset. Check libc and PAM dependencies."
+if [ "${1:-}" = -u ] && cmp -s "$tmp" /usr/bin/qcsh; then
+    echo "Downloaded binary matches /usr/bin/qcsh. Skipping restart."
+    exit 0
+fi
 if [ "${1:-}" != -u ]; then
     mkdir -p /etc/qcsh
 fi
 mv -f "$tmp" /usr/bin/qcsh
 if [ "${1:-}" = -u ]; then
     echo "Updated /usr/bin/qcsh."
-    echo "Restart any running qcsh server to apply the update. This will disconnect active sessions."
+    if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+        echo "Restarting qcsh.service if active. Active sessions will disconnect."
+        systemctl try-restart qcsh.service || fail "Updated qcsh but could not restart qcsh.service."
+    else
+        echo "Restart any manually started qcsh server to apply the update."
+    fi
     exit 0
 fi
 echo "Installed /usr/bin/qcsh."
 
 if command -v systemctl >/dev/null 2>&1; then
     unit=/etc/systemd/system/qcsh.service
-    # 升级时保留本地修改，不自动重启正在使用的服务。
+    # 保留已有服务文件的本地修改。
     if [ ! -e "$unit" ] && [ ! -L "$unit" ]; then
         mkdir -p /etc/systemd/system
         tmp=$(mktemp /etc/systemd/system/.qcsh.XXXXXX)
