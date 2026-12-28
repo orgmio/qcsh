@@ -15,6 +15,7 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*
 	defer cancel()
 	payload := binary.BigEndian.AppendUint64(secret, offset)
 	defer clear(payload[len(secret):])
+	var lastError string
 	delay := 250 * time.Millisecond
 	for {
 		conn, err := c.Reconnect(ctx)
@@ -31,6 +32,10 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64) (*
 		}
 		if errors.Is(err, ErrResumeDenied) {
 			return nil, nil, 0, err
+		}
+		if ctx.Err() == nil && err.Error() != lastError {
+			lastError = err.Error()
+			fmt.Fprintf(c.Stderr, "Reconnect failed: %s. Retrying...\r\n", lastError)
 		}
 		select {
 		case <-ctx.Done():

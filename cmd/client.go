@@ -31,8 +31,12 @@ func runClient(ctx context.Context, user, host string, port uint16, command []st
 	if err != nil {
 		return err
 	}
+	connect := transport.DialIdentity
+	if len(command) == 0 {
+		connect = transport.DialInteractive
+	}
 	dial := func(ctx context.Context, trust func(string) error) (*quic.Conn, error) {
-		return transport.DialIdentity(ctx, address, trust, identity)
+		return connect(ctx, address, trust, identity)
 	}
 	var pin string
 	conn, err := dial(ctx, func(key string) error {

@@ -27,6 +27,15 @@ func Dial(ctx context.Context, address string, trust func(string) error) (*quic.
 }
 
 func DialIdentity(ctx context.Context, address string, trust func(string) error, identity *tls.Certificate) (*quic.Conn, error) {
+	return dial(ctx, address, trust, identity, 30*time.Second)
+}
+
+// 交互终端可以恢复，缩短双方协商的空闲超时，让失效路径尽快释放。
+func DialInteractive(ctx context.Context, address string, trust func(string) error, identity *tls.Certificate) (*quic.Conn, error) {
+	return dial(ctx, address, trust, identity, 10*time.Second)
+}
+
+func dial(ctx context.Context, address string, trust func(string) error, identity *tls.Certificate, idle time.Duration) (*quic.Conn, error) {
 	host, _, err := net.SplitHostPort(address)
 	if err != nil {
 		return nil, err
@@ -51,8 +60,8 @@ func DialIdentity(ctx context.Context, address string, trust func(string) error,
 		config.GetClientCertificate = func(*tls.CertificateRequestInfo) (*tls.Certificate, error) { return identity, nil }
 	}
 	conn, err := quic.DialAddr(ctx, address, config, &quic.Config{
-		KeepAlivePeriod: 5 * time.Second,
-		MaxIdleTimeout:  30 * time.Second,
+		KeepAlivePeriod: min(5*time.Second, idle/4),
+		MaxIdleTimeout:  idle,
 	})
 	if err != nil {
 		return nil, err

@@ -5,7 +5,9 @@ package cmd
 import (
 	"context"
 	"io"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -20,8 +22,16 @@ type testWriter func([]byte)
 func (w testWriter) Write(p []byte) (int, error) { w(p); return len(p), nil }
 
 func TestReconnect(t *testing.T) {
+	testReconnect(t, false)
+}
+
+func TestReconnectAfterNetworkChange(t *testing.T) {
+	testReconnect(t, true)
+}
+
+func testReconnect(t *testing.T, changeNetwork bool) {
 	addr, a := testServer(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	master, slave, err := pty.Open()
 	if err != nil {
@@ -30,9 +40,14 @@ func TestReconnect(t *testing.T) {
 	defer slave.Close()
 	defer master.Close()
 	dial := func(ctx context.Context) (*quic.Conn, error) {
-		return transport.Dial(ctx, addr, func(string) error { return nil })
+		return transport.DialInteractive(ctx, addr, func(string) error { return nil }, nil)
 	}
-	conn, err := dial(ctx)
+	var offline atomic.Bool
+	initial := addr
+	if changeNetwork {
+		initial = relayUDP(t, addr, &offline)
+	}
+	conn, err := transport.DialInteractive(ctx, initial, func(string) error { return nil }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +56,7 @@ func TestReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stream.SetDeadline(time.Now().Add(8 * time.Second))
+	stream.SetDeadline(time.Now().Add(17 * time.Second))
 	testCtx := ctx
 	var out strings.Builder
 	started, dropped, reused := false, false, false
@@ -61,7 +76,11 @@ func TestReconnect(t *testing.T) {
 		}
 		if !dropped && strings.Contains(out.String(), "before-/") {
 			dropped = true
-			conn.CloseWithError(1, "test disconnect")
+			if changeNetwork {
+				offline.Store(true)
+			} else {
+				conn.CloseWithError(1, "test disconnect")
+			}
 		}
 	})
 	c.Stderr = testWriter(func(b []byte) {
@@ -73,4 +92,40 @@ func TestReconnect(t *testing.T) {
 	if strings.Count(out.String(), testWelcome) != 1 || err != session.ExitStatus(17) || strings.Count(out.String(), "before-/") != 1 || !strings.Contains(out.String(), "after-/") || reused {
 		t.Fatalf("exit=%v TLS resumed=%v output=%q", err, reused, out.String())
 	}
+}
+
+// 首次连接经过中继，换网后旧路径双向丢包，新连接直接访问服务端。
+func relayUDP(t *testing.T, addr string, offline *atomic.Bool) string {
+	server, err := net.ResolveUDPAddr("udp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay, err := net.ListenUDP("udp", &net.UDPAddr{IP: server.IP})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { relay.Close() })
+	go func() {
+		buf := make([]byte, 65535)
+		var client *net.UDPAddr
+		for {
+			n, from, err := relay.ReadFromUDP(buf)
+			if err != nil {
+				return
+			}
+			if offline.Load() {
+				continue
+			}
+			to := server
+			if from.Port == server.Port && from.IP.Equal(server.IP) {
+				to = client
+			} else {
+				client = from
+			}
+			if to != nil {
+				relay.WriteToUDP(buf[:n], to)
+			}
+		}
+	}()
+	return relay.LocalAddr().String()
 }
