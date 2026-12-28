@@ -6,6 +6,7 @@ import (
 	"context"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -28,6 +29,14 @@ func shell(ctx context.Context, a auth.Account, r request) *exec.Cmd {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Credential: a.Credential, Setpgid: !interactive}
 	cmd.Dir = a.HomeDir
 	cmd.Env = []string{"HOME=" + a.HomeDir, "USER=" + a.Username, "LOGNAME=" + a.Username, "SHELL=" + a.Shell, "PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", "TERM=" + r.Term}
+	if interactive {
+		// 只指定字符编码，让行编辑器识别中文，同时保留默认的英文消息。
+		ctype := "C.UTF-8"
+		if runtime.GOOS == "darwin" {
+			ctype = "en_US.UTF-8"
+		}
+		cmd.Env = append(cmd.Env, "LC_CTYPE="+ctype)
+	}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
 	return cmd

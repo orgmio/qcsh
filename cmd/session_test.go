@@ -125,10 +125,45 @@ func TestInteractiveClient(t *testing.T) {
 			t.Fatalf("initial size: %s: %v", result.String(), err)
 		}
 	}
+	// 同时覆盖原始终端的控制字节和直接送达客户端的中断信号。
+	for _, direct := range []bool{false, true} {
+		waitFor := func(marker string) {
+			start := result.Len()
+			for !bytes.Contains(result.Bytes()[start:], []byte(marker)) {
+				n, err := master.Read(buf)
+				result.Write(buf[:n])
+				if err != nil {
+					t.Fatalf("waiting for %s (signal=%v): %v", marker, direct, err)
+				}
+			}
+		}
+		io.WriteString(master, "sh -c 'tag=interrupt; trap \"echo got-$tag; exit 0\" INT; echo rea\"\"dy-$$; while :; do sleep 1; done'\r")
+		waitFor("ready-")
+		if direct {
+			if err := child.Process.Signal(os.Interrupt); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			io.WriteString(master, "\x03")
+		}
+		waitFor("got-interrupt")
+	}
 	if err := pty.Setsize(master, &pty.Winsize{Rows: 37, Cols: 99}); err != nil {
 		t.Fatal(err)
 	}
-	io.WriteString(master, "sleep 0.5; stty size; exit 0\r")
+	// 分两次写入一个汉字，检查远端命令的实际输出。
+	io.WriteString(master, "locale charmap; printf 'utf8-%s\\n' '\xe4")
+	io.WriteString(master, "\xb8\xad文'\r")
+	io.WriteString(master, "sleep 0.5; stty size\r")
+	for !bytes.Contains(result.Bytes(), []byte("37 99")) {
+		n, err := master.Read(buf)
+		result.Write(buf[:n])
+		if err != nil {
+			t.Fatalf("resized terminal: %v", err)
+		}
+	}
+	// 空命令行的 Ctrl+D 由远端 shell 处理，正常退出交互会话。
+	io.WriteString(master, "\x04")
 	io.Copy(&result, master)
 	if bytes.Count(result.Bytes(), []byte(testWelcome)) != 1 {
 		t.Fatal("expected one login message")
@@ -136,7 +171,7 @@ func TestInteractiveClient(t *testing.T) {
 	if bytes.Contains(result.Bytes(), []byte(testPassword)) {
 		t.Fatal("password echoed")
 	}
-	if err := child.Wait(); err != nil || !bytes.Contains(result.Bytes(), []byte("37 99")) {
+	if err := child.Wait(); err != nil || !bytes.Contains(result.Bytes(), []byte("utf8-中文")) || !bytes.Contains(result.Bytes(), []byte("UTF-8")) || !bytes.Contains(result.Bytes(), []byte("37 99")) {
 		t.Fatalf("terminal: %s: %v", result.String(), err)
 	}
 }

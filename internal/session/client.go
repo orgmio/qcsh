@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/signal"
 	"time"
 
 	"github.com/apernet/quic-go"
@@ -73,6 +74,23 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			defer echo.reset(0)
 		}
 		go watchSize(ctx, f, tty, echo)
+		// 部分终端直接向客户端发送中断信号，交给远端 PTY 按当前前台进程组处理。
+		interrupts := make(chan os.Signal, 1)
+		signal.Notify(interrupts, os.Interrupt)
+		defer signal.Stop(interrupts)
+		go func() {
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-interrupts:
+					if echo != nil {
+						echo.input([]byte{3}, time.Now())
+					}
+					f.send(stdin, []byte{3})
+				}
+			}
+		}()
 	}
 	go func() {
 		buf := make([]byte, 16384)
