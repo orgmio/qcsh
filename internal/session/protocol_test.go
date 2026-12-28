@@ -73,3 +73,30 @@ func TestBrotliLimits(t *testing.T) {
 		}
 	}
 }
+
+type countWriter struct {
+	bytes.Buffer
+	writes int
+}
+
+func (w *countWriter) Write(p []byte) (int, error) {
+	w.writes++
+	return w.Buffer.Write(p)
+}
+
+func TestInteractiveFrameWrite(t *testing.T) {
+	for _, kind := range []byte{stdin, stdout, resize} {
+		var w countWriter
+		f := frames{out: &w}
+		if err := f.send(kind, []byte("x")); err != nil {
+			t.Fatal(err)
+		}
+		if w.writes != 1 {
+			t.Fatalf("got %d writes for one key", w.writes)
+		}
+		k, data, err := receive(&w.Buffer)
+		if err != nil || k != kind || string(data) != "x" {
+			t.Fatal("invalid frame")
+		}
+	}
+}

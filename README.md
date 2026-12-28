@@ -29,6 +29,12 @@ work_dir = "/etc/qcsh"
 qcsh root@127.0.0.1
 ```
 
+延迟高时，QCSH会在确认远端逐字回显后，提前显示后续输入的英文、数字和符号。预测可能出错，输入敏感内容前可以关掉。
+
+```bash
+qcsh --predict=false root@127.0.0.1
+```
+
 ## ⚖️ LICENSE
 
 这个项目基于[GNU AGPL-v3-or-later](LICENSE)授权。

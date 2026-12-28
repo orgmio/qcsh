@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/apernet/quic-go"
 	"golang.org/x/term"
@@ -16,6 +17,7 @@ import (
 // Client 连接本地输入输出与远端会话。
 type Client struct {
 	Compress       bool
+	Predict        bool
 	Reconnect      func(context.Context) (*quic.Conn, error)
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
@@ -65,8 +67,13 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	if err = f.send(start, data); err != nil {
 		return err
 	}
-	if len(command) == 0 {
-		go watchSize(ctx, f, tty)
+	var echo *predictor
+	if tty != nil {
+		if out, ok := c.Stdout.(*os.File); c.Predict && ok && term.IsTerminal(int(out.Fd())) && req.Term != "dumb" {
+			echo = &predictor{out: out, cols: int(req.Cols)}
+			defer echo.reset(0)
+		}
+		go watchSize(ctx, f, tty, echo)
 	}
 	go func() {
 		buf := make([]byte, 16384)
@@ -74,6 +81,9 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			n, err := c.Stdin.Read(buf)
 			if ctx.Err() != nil {
 				return
+			}
+			if n > 0 && echo != nil {
+				echo.input(buf[:n], time.Now())
 			}
 			if n > 0 && f.send(stdin, buf[:n]) != nil && tty == nil {
 				return
@@ -101,6 +111,9 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if secret == nil || c.Reconnect == nil {
 				return err
 			}
+			if echo != nil {
+				echo.reset(0)
+			}
 			stream.CancelWrite(0)
 			f.replace(nil)
 			if conn != nil {
@@ -113,6 +126,9 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			}
 			f.replace(stream)
 			if cols, rows, e := term.GetSize(int(tty.Fd())); e == nil {
+				if echo != nil {
+					echo.reset(cols)
+				}
 				size := binary.BigEndian.AppendUint16(nil, uint16(rows))
 				f.send(resize, binary.BigEndian.AppendUint16(size, uint16(cols)))
 			}
@@ -133,7 +149,11 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			}
 			secret = data
 		case stdout:
-			_, err = c.Stdout.Write(data)
+			if echo != nil {
+				err = echo.output(data, time.Now())
+			} else {
+				_, err = c.Stdout.Write(data)
+			}
 			offset += uint64(len(data))
 		case stderr:
 			_, err = c.Stderr.Write(data)

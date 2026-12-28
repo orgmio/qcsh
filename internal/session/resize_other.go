@@ -7,4 +7,4 @@ import (
 	"os"
 )
 
-func watchSize(ctx context.Context, f *frames, tty *os.File) {}
+func watchSize(ctx context.Context, f *frames, tty *os.File, echo *predictor) {}

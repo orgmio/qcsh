@@ -12,7 +12,7 @@ import (
 )
 
 var identityPath string
-var passwordOnly, compress bool
+var passwordOnly, compress, predict bool
 var clientPort uint16
 var serverConfigPath string
 
@@ -55,6 +55,7 @@ var serverCmd = &cobra.Command{
 func Execute() {
 	rootCmd.Flags().StringVarP(&identityPath, "identity", "i", "", "QCSH private key path (default ~/.qcsh/id_ed25519.key)")
 
+	rootCmd.Flags().BoolVar(&predict, "predict", true, "predict terminal echo on slow connections")
 	rootCmd.Flags().BoolVarP(&compress, "compress", "C", false, "enable Brotli compression when supported")
 	rootCmd.Flags().BoolVar(&passwordOnly, "password", false, "use system password instead of a key")
 	rootCmd.MarkFlagsMutuallyExclusive("identity", "password")

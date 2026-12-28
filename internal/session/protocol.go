@@ -79,6 +79,15 @@ func (f *frames) send(kind byte, data []byte) error {
 			data = buf.Bytes()
 		}
 	}
+	// 短输入和回显一次写入，避免拆开帧头和正文。大帧仍直接使用原缓冲区。
+	if len(data) <= 1024 && (kind == stdin || kind == stdout || kind == stderr || kind == resize) {
+		packet := make([]byte, 5+len(data))
+		packet[0] = kind
+		binary.BigEndian.PutUint32(packet[1:], uint32(len(data)))
+		copy(packet[5:], data)
+		_, err := f.out.Write(packet)
+		return err
+	}
 	var header [5]byte
 	header[0] = kind
 	binary.BigEndian.PutUint32(header[1:], uint32(len(data)))

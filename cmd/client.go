@@ -55,7 +55,7 @@ func runClient(ctx context.Context, user, host string, port uint16, command []st
 	if err != nil {
 		return err
 	}
-	client := session.Client{Compress: compress, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	client := session.Client{Compress: compress, Predict: predict, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
 	client.Reconnect = func(ctx context.Context) (*quic.Conn, error) {
 		return dial(ctx, func(key string) error {
 			if key != pin {

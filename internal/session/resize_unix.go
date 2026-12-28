@@ -13,7 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-func watchSize(ctx context.Context, f *frames, tty *os.File) {
+func watchSize(ctx context.Context, f *frames, tty *os.File, echo *predictor) {
 	changes := make(chan os.Signal, 1)
 	signal.Notify(changes, syscall.SIGWINCH)
 	defer signal.Stop(changes)
@@ -23,6 +23,9 @@ func watchSize(ctx context.Context, f *frames, tty *os.File) {
 			return
 		case <-changes:
 			if size, err := pty.GetsizeFull(tty); err == nil {
+				if echo != nil {
+					echo.reset(int(size.Cols))
+				}
 				var b [4]byte
 				binary.BigEndian.PutUint16(b[:], size.Rows)
 				binary.BigEndian.PutUint16(b[2:], size.Cols)
