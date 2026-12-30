@@ -8,7 +8,13 @@ import (
 	"time"
 
 	"github.com/apernet/quic-go"
+	"github.com/orgmio/qcsh/internal/transport"
 )
+
+func serverShutdown(err error) bool {
+	var app *quic.ApplicationError
+	return errors.As(err, &app) && app.Remote && app.ErrorCode == transport.ServerShutdown
+}
 
 func (c Client) restore(parent context.Context, secret []byte, offset uint64, status *reconnectStatus) (*quic.Conn, *quic.Stream, uint64, error) {
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
@@ -33,7 +39,7 @@ func (c Client) restore(parent context.Context, secret []byte, offset uint64, st
 			conn.CloseWithError(0, "")
 			err = e
 		}
-		if errors.Is(err, ErrResumeDenied) {
+		if serverShutdown(err) || errors.Is(err, ErrResumeDenied) {
 			return nil, nil, 0, err
 		}
 		if ctx.Err() == nil && err.Error() != lastError {
@@ -56,6 +62,12 @@ func requestResume(ctx context.Context, conn *quic.Conn, payload []byte, offset 
 	if err != nil {
 		return nil, 0, err
 	}
+	// 取消重连时立即唤醒正在等待恢复响应的读写。
+	stop := context.AfterFunc(ctx, func() {
+		stream.CancelRead(0)
+		stream.CancelWrite(0)
+	})
+	defer stop()
 	deadline, _ := ctx.Deadline()
 	if d := time.Now().Add(5 * time.Second); d.Before(deadline) {
 		deadline = d

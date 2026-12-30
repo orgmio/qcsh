@@ -1,6 +1,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -8,7 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
-	"time"
+	"sync/atomic"
 
 	"github.com/apernet/quic-go"
 	"golang.org/x/term"
@@ -69,6 +70,15 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	if err = f.send(start, data); err != nil {
 		return err
 	}
+	// 仅重连期间在本地消费 Ctrl+C，正常连接时交给远端 PTY。
+	var retrying atomic.Bool
+	interruptRetry := func() bool {
+		if retrying.Swap(false) {
+			cancel()
+			return true
+		}
+		return false
+	}
 	var ready chan struct{}
 	var echo *predictor
 	if tty != nil {
@@ -88,8 +98,11 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 				case <-ctx.Done():
 					return
 				case <-interrupts:
+					if interruptRetry() {
+						return
+					}
 					if echo != nil {
-						echo.input([]byte{3}, time.Now())
+						echo.input([]byte{3})
 					}
 					f.send(stdin, []byte{3})
 				}
@@ -111,8 +124,11 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if ctx.Err() != nil {
 				return
 			}
+			if tty != nil && bytes.IndexByte(buf[:n], 3) >= 0 && interruptRetry() {
+				return
+			}
 			if n > 0 && echo != nil {
-				echo.input(buf[:n], time.Now())
+				echo.input(buf[:n])
 			}
 			if n > 0 && f.send(stdin, buf[:n]) != nil && tty == nil {
 				return
@@ -138,6 +154,13 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	for {
 		kind, data, err := readFrame(stream, f.brotli)
 		if err != nil {
+			if serverShutdown(err) {
+				if echo != nil {
+					echo.reset(0)
+				}
+				io.WriteString(c.Stderr, "\r\nConnection closed by server.\r\n")
+				return nil
+			}
 			if secret == nil || c.Reconnect == nil {
 				return err
 			}
@@ -149,8 +172,19 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if conn != nil {
 				conn.CloseWithError(0, "")
 			}
+			retrying.Store(true)
 			status := newReconnectStatus(c.Stderr)
 			conn, stream, offset, err = c.restore(ctx, secret, offset, status)
+			if !retrying.Swap(false) {
+				status.finish(false)
+				io.WriteString(c.Stderr, "\r\nReconnect canceled.\r\n")
+				return ExitStatus(130)
+			}
+			if serverShutdown(err) {
+				status.finish(false)
+				io.WriteString(c.Stderr, "\r\nConnection closed by server.\r\n")
+				return nil
+			}
 			if err != nil {
 				status.finish(false)
 				return err
@@ -183,7 +217,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			close(ready)
 		case stdout:
 			if echo != nil {
-				err = echo.output(data, time.Now())
+				err = echo.output(data)
 			} else {
 				_, err = c.Stdout.Write(data)
 			}

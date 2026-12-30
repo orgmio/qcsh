@@ -100,8 +100,11 @@ jobs:
           files: qcsh-${{ matrix.dickname }}
           body: |
             # 📝 更新日志
+            > 建议服务端和客户端使用相同版本
             - 修复和改进
-            - 建议服务端和客户端使用相同版本
+            - 修复了输入预测过于保守的问题
+            - 修复了在断线重连时强制结束(Ctrl+C)不管用的问题
+            - 修复了远程机器正常重启时客户端依旧尝试重连的问题
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

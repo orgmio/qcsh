@@ -13,6 +13,7 @@ import (
 
 	"github.com/apernet/quic-go"
 	"github.com/creack/pty"
+	"github.com/orgmio/qcsh/internal/config"
 	"github.com/orgmio/qcsh/internal/session"
 	"github.com/orgmio/qcsh/internal/transport"
 )
@@ -137,4 +138,77 @@ func relayUDP(t *testing.T, addr string, offline *atomic.Bool) string {
 		}
 	}()
 	return relay.LocalAddr().String()
+}
+
+func TestReconnectStop(t *testing.T) {
+	for _, mode := range []string{"shutdown", "dial", "response"} {
+		t.Run(mode, func(t *testing.T) {
+			addr, a, shutdown := stoppableServer(t, func(*config.Config) {})
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			master, slave, err := pty.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer master.Close()
+			defer slave.Close()
+			dial := func(address string) (*quic.Conn, error) {
+				return transport.DialInteractive(ctx, address, func(string) error { return nil }, nil)
+			}
+			conn, err := dial(addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.CloseWithError(0, "")
+			stream, err := conn.OpenStreamSync(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream.SetDeadline(time.Now().Add(6 * time.Second))
+			var offline atomic.Bool
+			relay := relayUDP(t, addr, &offline)
+			var status strings.Builder
+			var started bool
+			var interrupted time.Time
+			c := session.Client{Stdin: slave, Stderr: &status}
+			c.Stdout = testWriter(func([]byte) {
+				if started {
+					return
+				}
+				started = true
+				if mode == "shutdown" {
+					shutdown()
+				} else {
+					conn.CloseWithError(1, "test disconnect")
+				}
+			})
+			c.Reconnect = func(attempt context.Context) (*quic.Conn, error) {
+				if mode == "shutdown" {
+					t.Fatal("retried after shutdown")
+				}
+				if mode == "dial" {
+					interrupted = time.Now()
+					master.Write([]byte{3})
+					<-attempt.Done()
+					return nil, attempt.Err()
+				}
+				next, e := dial(relay)
+				if e != nil {
+					t.Fatal(e)
+				}
+				offline.Store(true)
+				interrupted = time.Now()
+				time.AfterFunc(100*time.Millisecond, func() { master.Write([]byte{3}) })
+				return next, nil
+			}
+			err = c.RunContext(ctx, stream, a.Username, nil, []byte(testPassword))
+			if mode == "shutdown" {
+				if err != nil || !strings.Contains(status.String(), "Connection closed by server.") {
+					t.Fatalf("exit=%v status=%q", err, status.String())
+				}
+			} else if err != session.ExitStatus(130) || time.Since(interrupted) > time.Second {
+				t.Fatalf("exit=%v elapsed=%v status=%q", err, time.Since(interrupted), status.String())
+			}
+		})
+	}
 }

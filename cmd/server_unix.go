@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 
 	"github.com/orgmio/qcsh/internal/auth"
 	"github.com/orgmio/qcsh/internal/config"
@@ -40,9 +42,17 @@ func runServer(ctx context.Context, cfg config.Config) error {
 		return err
 	}
 	log.Info("Listening", "address", listener.Addr().String(), "transport", "UDP", "congestion", "BBR", "server_key", transport.Fingerprint(leaf))
-	server := session.NewServer(ctx, policy, cfg, log)
+	// 先通知客户端，再清理终端，避免终端退出抢先关闭连接。
+	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sessions, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	defer cancel()
+	server := session.NewServer(sessions, policy, cfg, log)
 	err = transport.Serve(ctx, listener, cfg.Session.MaxConnections, log, server.Serve)
-	if err != nil && ctx.Err() == nil {
+	if ctx.Err() != nil {
+		return nil
+	}
+	if err != nil {
 		log.Error("Listener stopped", "error", err)
 	}
 	return err

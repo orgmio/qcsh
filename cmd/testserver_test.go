@@ -10,8 +10,8 @@ import (
 	"os/user"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/orgmio/qcsh/internal/auth"
 	"github.com/orgmio/qcsh/internal/config"
@@ -27,6 +27,12 @@ func testServer(t *testing.T) (string, auth.Account) {
 }
 
 func configuredServer(t *testing.T, configure func(*config.Config)) (string, auth.Account) {
+	t.Helper()
+	addr, a, _ := stoppableServer(t, configure)
+	return addr, a
+}
+
+func stoppableServer(t *testing.T, configure func(*config.Config)) (string, auth.Account, context.CancelFunc) {
 	t.Helper()
 	if os.Geteuid() == 0 {
 		t.Skip("run shell tests as a regular user")
@@ -79,9 +85,12 @@ func configuredServer(t *testing.T, configure func(*config.Config)) (string, aut
 		} else if err := backend.KeyAccount(name, remote); err != nil {
 			return nil, err
 		}
-		login := &testLogin{}
+		login := &testLogin{closed: make(chan struct{})}
 		t.Cleanup(func() {
-			if !login.closed.Load() {
+			// 客户端主动退出时，服务端仍可能在等待 Shell 进程结束。
+			select {
+			case <-login.closed:
+			case <-time.After(2 * time.Second):
 				t.Error("login session not closed")
 			}
 		})
@@ -106,16 +115,16 @@ func configuredServer(t *testing.T, configure func(*config.Config)) (string, aut
 	done := make(chan error, 1)
 	go func() {
 		log := slog.New(slog.DiscardHandler)
-		server := session.NewServer(ctx, auth.NewPolicyWithBackend(backend, cfg.Auth), cfg, log)
+		server := session.NewServer(t.Context(), auth.NewPolicyWithBackend(backend, cfg.Auth), cfg, log)
 		done <- transport.Serve(ctx, listener, cfg.Session.MaxConnections, log, server.Serve)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
-	return listener.Addr().String(), a
+	return listener.Addr().String(), a, cancel
 }
 
 const testWelcome = "QCSH login fixture"
 
-type testLogin struct{ closed atomic.Bool }
+type testLogin struct{ closed chan struct{} }
 
 func (*testLogin) Open(tty string) (string, error) {
 	if !strings.HasPrefix(tty, "/dev/") {
@@ -123,4 +132,4 @@ func (*testLogin) Open(tty string) (string, error) {
 	}
 	return testWelcome + "\n", nil
 }
-func (l *testLogin) Close() error { l.closed.Store(true); return nil }
+func (l *testLogin) Close() error { close(l.closed); return nil }
