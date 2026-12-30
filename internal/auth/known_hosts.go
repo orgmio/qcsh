@@ -36,10 +36,9 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 	if input == nil {
 		return fmt.Errorf("verify new host %s from a terminal first", address)
 	}
-	fmt.Fprintf(os.Stderr, "Unknown host %q\nVerify server key: %s\nTrust this key (yes/no)? ", address, fingerprint)
-	answer, err := input.ReadString('\n')
-	if err != nil || strings.TrimSpace(answer) != "yes" {
-		return fmt.Errorf("server key not accepted")
+	fmt.Fprintf(os.Stderr, "Unknown host %q\nVerify server key: %s\n", address, fingerprint)
+	if err := confirmKey(input, "Trust this key? [Y/n] "); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -62,8 +61,12 @@ func confirmChangedKey(address, saved, received string, input *bufio.Reader) err
 		return fmt.Errorf("server key changed for %s, terminal confirmation required", address)
 	}
 	fmt.Fprintf(os.Stderr, "WARNING: Server key changed for %s. This could be an impersonation attempt.\nSaved:    %s\nReceived: %s\n", address, saved, received)
+	return confirmKey(input, "Continue this time only? [Y/n] ")
+}
+
+func confirmKey(input *bufio.Reader, prompt string) error {
 	for {
-		fmt.Fprint(os.Stderr, "Continue this time only? [Y/n] ")
+		fmt.Fprint(os.Stderr, prompt)
 		answer, err := input.ReadString('\n')
 		if err != nil {
 			return fmt.Errorf("server key not accepted: %w", err)

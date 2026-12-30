@@ -14,6 +14,8 @@ import (
 	"golang.org/x/term"
 )
 
+var ErrPasswordRejected = errors.New("password authentication failed")
+
 // Client 连接本地输入输出与远端会话。
 type Client struct {
 	Compress       bool
@@ -67,8 +69,10 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	if err = f.send(start, data); err != nil {
 		return err
 	}
+	var ready chan struct{}
 	var echo *predictor
 	if tty != nil {
+		ready = make(chan struct{})
 		if out, ok := c.Stdout.(*os.File); c.Predict && ok && term.IsTerminal(int(out.Fd())) && req.Term != "dumb" {
 			echo = &predictor{out: out, cols: int(req.Cols)}
 			defer echo.reset(0)
@@ -93,6 +97,14 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 		}()
 	}
 	go func() {
+		// 收到会话票据后才读键盘，避免失败的登录抢读下一次密码。
+		if ready != nil {
+			select {
+			case <-ready:
+			case <-ctx.Done():
+				return
+			}
+		}
 		buf := make([]byte, 16384)
 		for ctx.Err() == nil {
 			n, err := c.Stdin.Read(buf)
@@ -113,6 +125,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			}
 		}
 	}()
+	var rejected bool
 	var secret []byte
 	defer func() { clear(secret) }()
 	var offset uint64
@@ -138,11 +151,13 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			}
 			status := newReconnectStatus(c.Stderr)
 			conn, stream, offset, err = c.restore(ctx, secret, offset, status)
-			status.finish(err == nil)
 			if err != nil {
+				status.finish(false)
 				return err
 			}
+			// 提示结束后用户可能立即输入，先恢复发送通道。
 			f.replace(stream)
+			status.finish(true)
 			if cols, rows, e := term.GetSize(int(tty.Fd())); e == nil {
 				if echo != nil {
 					echo.reset(cols)
@@ -165,6 +180,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 				return errors.New("invalid session ticket")
 			}
 			secret = data
+			close(ready)
 		case stdout:
 			if echo != nil {
 				err = echo.output(data, time.Now())
@@ -173,10 +189,20 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			}
 			offset += uint64(len(data))
 		case stderr:
+			if tty != nil && secret == nil && password != nil && string(data) == "Authentication failed\n" {
+				rejected = true
+				// 原始模式下换行不会自动回到行首。
+				if out, ok := c.Stderr.(*os.File); ok && term.IsTerminal(int(out.Fd())) {
+					data = []byte("Authentication failed\r\n")
+				}
+			}
 			_, err = c.Stderr.Write(data)
 		case exit:
 			if len(data) != 1 {
 				return errors.New("invalid exit status")
+			}
+			if rejected && secret == nil && data[0] == 126 {
+				return ErrPasswordRejected
 			}
 			if data[0] != 0 {
 				return ExitStatus(data[0])

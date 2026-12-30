@@ -46,9 +46,35 @@ func runClient(ctx context.Context, user, host string, port uint16, command []st
 	if err != nil {
 		return err
 	}
+	client := session.Client{Compress: compress, Predict: predict, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
+	client.Reconnect = func(ctx context.Context) (*quic.Conn, error) {
+		return dial(ctx, func(key string) error {
+			if key != pin {
+				return fmt.Errorf("server fingerprint changed: %w", session.ErrResumeDenied)
+			}
+			return nil
+		})
+	}
+	for attempt := 1; ; attempt++ {
+		err = runLogin(ctx, conn, client, user, command, identity == nil)
+		if err != session.ErrPasswordRejected {
+			return err
+		}
+		if attempt >= 3 {
+			return session.ExitStatus(126)
+		}
+		conn, err = client.Reconnect(ctx)
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func runLogin(ctx context.Context, conn *quic.Conn, client session.Client, user string, command []string, byPassword bool) error {
 	defer conn.CloseWithError(0, "")
 	var password []byte
-	if identity == nil {
+	var err error
+	if byPassword {
 		password, err = auth.ReadPassword()
 		if err != nil {
 			return err
@@ -58,15 +84,6 @@ func runClient(ctx context.Context, user, host string, port uint16, command []st
 	stream, err := conn.OpenStreamSync(ctx)
 	if err != nil {
 		return err
-	}
-	client := session.Client{Compress: compress, Predict: predict, Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr}
-	client.Reconnect = func(ctx context.Context) (*quic.Conn, error) {
-		return dial(ctx, func(key string) error {
-			if key != pin {
-				return fmt.Errorf("server fingerprint changed: %w", session.ErrResumeDenied)
-			}
-			return nil
-		})
 	}
 	return client.RunContext(ctx, stream, user, command, password)
 }

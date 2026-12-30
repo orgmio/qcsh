@@ -15,11 +15,20 @@ import (
 func TestHostTrust(t *testing.T) {
 	addr, account := testServer(t)
 	path := filepath.Join(account.HomeDir, "known_hosts")
-	for _, answer := range []string{"no\n", "yes\n", ""} {
+	for _, tc := range []struct {
+		answer string
+		accept bool
+	}{
+		{"no\n", false},
+		{"", false},
+		{" \n", false},
+		{"\n", true},
+		{"", true},
+	} {
 		conn, err := transport.Dial(t.Context(), addr, func(key string) error {
-			return auth.VerifyHost(path, addr, key, bufio.NewReader(strings.NewReader(answer)))
+			return auth.VerifyHost(path, addr, key, bufio.NewReader(strings.NewReader(tc.answer)))
 		})
-		if answer == "no\n" {
+		if !tc.accept {
 			if err == nil {
 				t.Fatal("accepted rejected key")
 			}

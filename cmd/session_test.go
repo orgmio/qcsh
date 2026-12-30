@@ -68,11 +68,19 @@ func TestInteractiveClient(t *testing.T) {
 		var n uint16
 		fmt.Sscan(port, &n)
 		err := runClient(t.Context(), os.Getenv("QCSH_TEST_USER"), host, n, nil)
+		if err == session.ExitStatus(126) {
+			os.Exit(126)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
 		return
 	}
+	t.Run("third-success", func(t *testing.T) { testPasswordAttempts(t, testPassword) })
+	t.Run("third-failure", func(t *testing.T) { testPasswordAttempts(t, "wrong-three") })
+}
+
+func testPasswordAttempts(t *testing.T, last string) {
 	addr, a := testServer(t)
 	dir, err := os.MkdirTemp("../config", "client-")
 	if err != nil {
@@ -91,22 +99,35 @@ func TestInteractiveClient(t *testing.T) {
 	defer master.Close()
 	var result bytes.Buffer
 	buf := make([]byte, 4096)
-	for !bytes.Contains(result.Bytes(), []byte("yes/no")) {
+	for !bytes.Contains(result.Bytes(), []byte("Trust this key? [Y/n]")) {
 		n, err := master.Read(buf)
 		result.Write(buf[:n])
 		if err != nil {
 			t.Fatalf("prompt: %s: %v", result.String(), err)
 		}
 	}
-	io.WriteString(master, "yes\n")
-	for !bytes.Contains(result.Bytes(), []byte("Password: ")) {
-		n, err := master.Read(buf)
-		result.Write(buf[:n])
-		if err != nil {
-			t.Fatalf("password prompt: %v", err)
+	io.WriteString(master, "\n")
+	for i, password := range []string{"wrong-one", "wrong-two", last} {
+		for bytes.Count(result.Bytes(), []byte("Password: ")) <= i {
+			n, err := master.Read(buf)
+			result.Write(buf[:n])
+			if err != nil {
+				t.Fatalf("password prompt %d: %v", i+1, err)
+			}
 		}
+		if i > 0 && !bytes.HasSuffix(result.Bytes(), []byte("Authentication failed\r\nPassword: ")) {
+			t.Fatalf("password prompt %d did not start at column one", i+1)
+		}
+		io.WriteString(master, password+"\n")
 	}
-	io.WriteString(master, testPassword+"\n")
+	if last != testPassword {
+		io.Copy(&result, master)
+		err := child.Wait()
+		if child.ProcessState.ExitCode() != 126 || bytes.Count(result.Bytes(), []byte("Password: ")) != 3 || bytes.Contains(result.Bytes(), []byte("wrong-")) {
+			t.Fatalf("unexpected password retry result: %v", err)
+		}
+		return
+	}
 	for {
 		n, err := master.Read(buf)
 		result.Write(buf[:n])
