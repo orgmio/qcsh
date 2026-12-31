@@ -78,8 +78,10 @@ jobs:
             export CC="clang --target=aarch64-linux-musl --sysroot=/arm64 -B$gccdir -L$gccdir -fuse-ld=lld --rtlib=libgcc -Wno-unused-command-line-argument"
             git config --global --add safe.directory /src
             out=qcsh-${{ matrix.dickname }}
-            ${{ matrix.tag }} go build -o "$out" .
+            # 让 Go 目标文件与 Alpine 的 PIE 链接模式一致。
+            ${{ matrix.tag }} go build -buildmode=pie -o "$out" .
             readelf -h "$out" | grep -E "Machine: +AArch64"
+            readelf -h "$out" | grep -E "Type: +DYN"
             readelf -l "$out" | grep -F "/lib/ld-musl-aarch64.so.1"
             readelf -d "$out" | grep -F "libpam.so"
           '
