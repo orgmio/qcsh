@@ -26,6 +26,7 @@ asset_name() {
         x86_64-glibc|amd64-glibc) echo qcsh-linux-amd64-glibc ;;
         x86_64-musl|amd64-musl) echo qcsh-linux-amd64-musl ;;
         aarch64-glibc|arm64-glibc) echo qcsh-linux-arm64-glibc ;;
+        aarch64-musl|arm64-musl) echo qcsh-linux-arm64-musl ;;
         *) fail "No Linux release for $1 with $2" ;;
     esac
 }

@@ -9,7 +9,7 @@ wget -O qcsh.sh https://raw.githubusercontent.com/orgmio/qcsh/main/docs/scripts/
 sh qcsh.sh
 ```
 
-ARM64目前只提供glibc版。
+AMD64 和 ARM64 均提供 glibc 和 musl 版。
 
 如果你有特殊需要请尝试自己编译，详见同目录的`compile.md`。
 
