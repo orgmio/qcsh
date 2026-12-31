@@ -40,6 +40,7 @@ jobs:
         if: matrix.dickname != 'linux-amd64-musl' && !startsWith(matrix.dickname, 'linux-arm64')
         uses: actions/setup-go@main
         with:
+          go-version: "stable"
           cache: false
 
       - name: Install PAM development files
