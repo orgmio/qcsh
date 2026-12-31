@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bufio"
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -17,7 +18,8 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	for _, line := range strings.Split(string(data), "\n") {
+	lines := strings.Split(string(data), "\n")
+	for i, line := range lines {
 		fields := strings.Fields(line)
 		if len(fields) == 0 {
 			continue
@@ -27,7 +29,11 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 		}
 		if fields[0] == address {
 			if fields[1] != fingerprint {
-				return confirmChangedKey(address, fields[1], fingerprint, input)
+				if err := confirmChangedKey(address, fields[1], fingerprint, input); err != nil {
+					return err
+				}
+				lines[i] = address + " " + fingerprint
+				return replaceKnownHosts(path, data, strings.Join(lines, "\n"))
 			}
 			return nil
 		}
@@ -55,13 +61,38 @@ func VerifyHost(path, address, fingerprint string, input *bufio.Reader) error {
 	return err
 }
 
-// 指纹变化时仅允许本次连接，不覆盖已保存的指纹。
+// 在同一目录写好新文件，避免写入失败时损坏原文件。
+func replaceKnownHosts(path string, original []byte, updated string) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".known_hosts-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(updated)
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	// 用户确认期间可能有其他连接更新了记录。
+	current, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if !bytes.Equal(current, original) {
+		return fmt.Errorf("%s changed during confirmation, please retry", path)
+	}
+	return os.Rename(file.Name(), path)
+}
+
 func confirmChangedKey(address, saved, received string, input *bufio.Reader) error {
 	if input == nil {
 		return fmt.Errorf("server key changed for %s, terminal confirmation required", address)
 	}
 	fmt.Fprintf(os.Stderr, "WARNING: Server key changed for %s. This could be an impersonation attempt.\nSaved:    %s\nReceived: %s\n", address, saved, received)
-	return confirmKey(input, "Continue this time only? [Y/n] ")
+	return confirmKey(input, "Replace the saved key and continue? [Y/n] ")
 }
 
 func confirmKey(input *bufio.Reader, prompt string) error {

@@ -4,6 +4,7 @@ package cmd
 
 import (
 	"bufio"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,12 +48,16 @@ func TestHostTrust(t *testing.T) {
 			t.Fatalf("accepted changed key with %q", answer)
 		}
 	}
-	for _, answer := range []string{"\n", "y\n", "yes\n", "Y\r\n", "invalid\ny\n"} {
-		if err := auth.VerifyHost(path, addr, "changed", bufio.NewReader(strings.NewReader(answer))); err != nil {
+	for i, answer := range []string{"\n", "y\n", "yes\n", "Y\r\n", "invalid\ny\n"} {
+		key := fmt.Sprintf("changed-%d", i)
+		if err := auth.VerifyHost(path, addr, key, nil); err == nil {
+			t.Fatal("trusted changed key without confirmation")
+		}
+		if err := auth.VerifyHost(path, addr, key, bufio.NewReader(strings.NewReader(answer))); err != nil {
 			t.Fatalf("rejected %q: %v", answer, err)
 		}
-	}
-	if err := auth.VerifyHost(path, addr, "changed", nil); err == nil {
-		t.Fatal("trusted changed key without confirmation")
+		if err := auth.VerifyHost(path, addr, key, nil); err != nil {
+			t.Fatalf("confirmed key was not saved: %v", err)
+		}
 	}
 }
