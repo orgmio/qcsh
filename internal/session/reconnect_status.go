@@ -28,7 +28,7 @@ func newReconnectStatus(out io.Writer) *reconnectStatus {
 	} else {
 		io.WriteString(out, "\r\n")
 	}
-	s.show("Reconnecting, input paused (Ctrl+C to cancel)...")
+	s.show("Reconnecting, input paused...")
 	return s
 }
 

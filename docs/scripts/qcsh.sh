@@ -21,40 +21,11 @@ detect_libc() {
     esac
 }
 
-amd64_level() {
-    # 由动态加载器判断系统实际支持的指令集，旧版 glibc 回退到 v1。
-    for loader in /lib64/ld-linux-x86-64.so.2 /lib/x86_64-linux-gnu/ld-linux-x86-64.so.2; do
-        if [ -x "$loader" ]; then
-            "$loader" --help 2>/dev/null || true
-            break
-        fi
-    done
-}
-
-arm64_level() {
-    # 仅凭 atomics 或 SVE 无法确定架构版本。
-    if command -v gcc >/dev/null 2>&1; then
-        gcc -march=native -Q --help=target 2>/dev/null | awk '$1 == "-march=" {print $2; exit}'
-    fi
-}
-
 asset_name() {
     case "$1-$2" in
-        x86_64-glibc|amd64-glibc)
-            for level in v4 v3 v2; do
-                case "$3" in
-                    *"x86-64-$level (supported, searched)"*)
-                        echo "qcsh-linux-amd64$level-glibc"
-                        return ;;
-                esac
-            done
-            echo qcsh-linux-amd64-glibc ;;
+        x86_64-glibc|amd64-glibc) echo qcsh-linux-amd64-glibc ;;
         x86_64-musl|amd64-musl) echo qcsh-linux-amd64-musl ;;
-        aarch64-glibc|arm64-glibc)
-            case "${3%%+*}" in
-                armv9.[2-9]-a) echo qcsh-linux-arm64v9.2-glibc ;;
-                *) echo qcsh-linux-arm64-glibc ;;
-            esac ;;
+        aarch64-glibc|arm64-glibc) echo qcsh-linux-arm64-glibc ;;
         *) fail "No Linux release for $1 with $2" ;;
     esac
 }
@@ -70,20 +41,32 @@ download() {
 }
 
 [ "$(uname -s)" = Linux ] || fail "This installer requires Linux."
+if [ "$#:${1:-}" = 1:-r ]; then
+    [ "$(id -u)" = 0 ] || fail "Run the uninstaller as root."
+    unit=/etc/systemd/system/qcsh.service
+    if [ -e "$unit" ] && command -v systemctl >/dev/null 2>&1; then
+        if [ -d /run/systemd/system ]; then
+            systemctl disable --now qcsh.service
+        else
+            systemctl disable qcsh.service
+        fi
+    fi
+    rm -f /usr/bin/qcsh "$unit"
+    if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload
+    fi
+    echo "Uninstalled qcsh. Kept /etc/qcsh."
+    exit 0
+fi
 arch=$(uname -m)
 libc=$(detect_libc)
-caps=
-case "$arch-$libc" in
-    x86_64-glibc|amd64-glibc) caps=$(amd64_level) ;;
-    aarch64-glibc|arm64-glibc) caps=$(arm64_level) ;;
-esac
-asset=$(asset_name "$arch" "$libc" "$caps")
+asset=$(asset_name "$arch" "$libc")
 echo "$asset"
 case "$#:${1:-}" in
     0:) ;;
     1:--detect) exit 0 ;;
     1:-u) [ -f /usr/bin/qcsh ] || fail "qcsh is not installed. Run sh qcsh.sh first." ;;
-    *) fail "Usage: qcsh.sh [-u | --detect]" ;;
+    *) fail "Usage: qcsh.sh [-u | -r | --detect]" ;;
 esac
 [ "$(id -u)" = 0 ] || fail "Run the installer as root."
 
@@ -127,7 +110,8 @@ if command -v systemctl >/dev/null 2>&1; then
     if [ -d /run/systemd/system ]; then
         systemctl daemon-reload
     fi
-    echo "Run systemctl enable --now qcsh to start the service."
+    echo "Run the following command to enable and start the service."
+    echo "systemctl enable --now qcsh"
 else
     echo "Run qcsh server to start."
 fi

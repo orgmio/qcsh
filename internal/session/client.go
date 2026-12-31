@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -42,8 +43,17 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 		return err
 	}
 	req := request{Brotli: c.Compress, User: user, Command: command, Term: os.Getenv("TERM")}
-	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(parent)
+	defer cancel(nil)
+	// 每次绑定当前流，取消会话时唤醒阻塞的读写。
+	watchStream := func(active *quic.Stream) func() bool {
+		return context.AfterFunc(ctx, func() {
+			active.CancelRead(0)
+			active.CancelWrite(0)
+		})
+	}
+	stopWatch := watchStream(stream)
+	defer func() { stopWatch() }()
 	var tty *os.File
 	if len(command) == 0 {
 		var ok bool
@@ -74,7 +84,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	var retrying atomic.Bool
 	interruptRetry := func() bool {
 		if retrying.Swap(false) {
-			cancel()
+			cancel(nil)
 			return true
 		}
 		return false
@@ -124,6 +134,10 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if ctx.Err() != nil {
 				return
 			}
+			if err != nil && err != io.EOF {
+				cancel(fmt.Errorf("Failed to read stdin: %w", err))
+				return
+			}
 			if tty != nil && bytes.IndexByte(buf[:n], 3) >= 0 && interruptRetry() {
 				return
 			}
@@ -133,10 +147,8 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if n > 0 && f.send(stdin, buf[:n]) != nil && tty == nil {
 				return
 			}
-			if err != nil {
-				if err == io.EOF {
-					f.send(eof, nil)
-				}
+			if err == io.EOF {
+				f.send(eof, nil)
 				return
 			}
 		}
@@ -153,6 +165,9 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 	}()
 	for {
 		kind, data, err := readFrame(stream, f.brotli)
+		if cause := context.Cause(ctx); cause != nil {
+			return cause
+		}
 		if err != nil {
 			if serverShutdown(err) {
 				if echo != nil {
@@ -167,6 +182,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 			if echo != nil {
 				echo.reset(0)
 			}
+			stopWatch()
 			stream.CancelWrite(0)
 			f.replace(nil)
 			if conn != nil {
@@ -180,6 +196,10 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 				io.WriteString(c.Stderr, "\r\nReconnect canceled.\r\n")
 				return ExitStatus(130)
 			}
+			if cause := context.Cause(ctx); cause != nil {
+				status.finish(false)
+				return cause
+			}
 			if serverShutdown(err) {
 				status.finish(false)
 				io.WriteString(c.Stderr, "\r\nConnection closed by server.\r\n")
@@ -190,6 +210,7 @@ func (c Client) RunContext(parent context.Context, stream *quic.Stream, user str
 				return err
 			}
 			// 提示结束后用户可能立即输入，先恢复发送通道。
+			stopWatch = watchStream(stream)
 			f.replace(stream)
 			status.finish(true)
 			if cols, rows, e := term.GetSize(int(tty.Fd())); e == nil {

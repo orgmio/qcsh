@@ -42,3 +42,6 @@ go.work.sum
 
 # Config files
 *.toml
+
+# Temp dir
+tmp/

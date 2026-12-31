@@ -5,6 +5,7 @@ package cmd
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/creack/pty"
@@ -194,5 +196,25 @@ func testPasswordAttempts(t *testing.T, last string) {
 	}
 	if err := child.Wait(); err != nil || !bytes.Contains(result.Bytes(), []byte("utf8-中文")) || !bytes.Contains(result.Bytes(), []byte("UTF-8")) || !bytes.Contains(result.Bytes(), []byte("37 99")) {
 		t.Fatalf("terminal: %s: %v", result.String(), err)
+	}
+}
+
+func TestStdinReadError(t *testing.T) {
+	addr, a := testServer(t)
+	conn, err := transport.Dial(t.Context(), addr, func(string) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.CloseWithError(0, "")
+	stream, err := conn.OpenStreamSync(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream.SetDeadline(time.Now().Add(4 * time.Second))
+	fault := errors.New("input failure")
+	client := session.Client{Stdin: io.MultiReader(strings.NewReader("partial"), iotest.ErrReader(fault)), Stdout: io.Discard, Stderr: io.Discard}
+	err = client.Run(stream, a.Username, []string{"cat"}, []byte(testPassword))
+	if !errors.Is(err, fault) {
+		t.Fatalf("expected stdin error, got %v", err)
 	}
 }

@@ -18,5 +18,7 @@
 
 ## 本地测试
 
-本地测试严格走`config.toml`和`config/`目录，因为密钥应该不能被其他人看到，我已经加了gitignore。
+本地测试严格走`config.toml`和`config/`目录，缓存放到`tmp`。
+
+因为密钥应该不能被其他人看到，所以我已经加了gitignore来忽略这些特殊用途的文件。
 
