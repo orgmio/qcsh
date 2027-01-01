@@ -8,7 +8,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-const version = "1.1.7"
+const version = "1.1.8"
 
 var PrintVersion = &cobra.Command{
 	Use:   "version",
