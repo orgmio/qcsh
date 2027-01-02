@@ -42,7 +42,7 @@ var serverCmd = &cobra.Command{
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if runtime.GOOS == "windows" {
-			return errors.New("Server is unavaliable on your paltform")
+			return errors.New("Server is unavailable on your platform")
 		}
 		cfg, err := loadServerConfig(serverConfigPath)
 		if err != nil {
